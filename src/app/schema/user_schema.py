@@ -11,6 +11,7 @@ class UserVO(BaseModel):
     user_email: str
     user_nickname: str
     user_phone: str
+    user_birth: datetime
     user_status: bool
     user_created_at: datetime
     user_deleted_at: datetime | None = None
