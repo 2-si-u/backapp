@@ -15,6 +15,7 @@ class UserVO(BaseModel):
     user_status: bool
     user_created_at: datetime
     user_deleted_at: datetime | None = None
+    user_code: str
 
 
 # DTO

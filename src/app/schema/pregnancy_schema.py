@@ -7,14 +7,14 @@ from app.schema.fetus_schema import FetusCreateDTO
 class PregnancyVO(BaseModel):
     id: int
 
-    pregnancy_previous_pregnancy: int = 0
     pregnancy_previous_birth: int = 0
     pregnancy_gestational_weeks: int
     pregnancy_gestational_reference: datetime | None = None
     pregnancy_due_date: datetime | None = None
     pregnancy_status: PregnancyStatus
     pregnancy_ended_on: datetime | None = None
-    pregnancy_code: str
+    pregnancy_premature_birth: int = 0
+    pregnancy_miscarriage: int = 0
 
     user_id: int
 
