@@ -137,5 +137,5 @@ class DoctorPatientService:
                 "weeks": total_days // 7 if total_days is not None else None, "days": total_days % 7 if total_days is not None else None,
                 "due_date": pregnancy.pregnancy_due_date.isoformat() if pregnancy.pregnancy_due_date else None,
                 "status": "active" if active else "ended", "pregnancy_status": pregnancy.pregnancy_status,
-                "ended_on": pregnancy.pregnancy_ended_on.isoformat() if pregnancy.pregnancy_ended_on else None})
+                "ended_on": pregnancy.pregnancy_ended_on.astimezone(KST).isoformat() if pregnancy.pregnancy_ended_on else None})
         return {"patients": patients, "requests": requests}

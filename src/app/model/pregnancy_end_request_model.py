@@ -22,5 +22,6 @@ class PregnancyEndRequest(Base):
     # 관계
     fetus_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("fetuses.id"), nullable=False)  # 외래키 (FK)
     doctor_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("doctors.id"), nullable=False)  # 외래키 (FK)
+    closure_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("pregnancy_closures.id"), nullable=True)
     fetus: Mapped["Fetus"] = relationship("Fetus", back_populates="pregnancy_end_requests")
     doctor: Mapped["Doctor"] = relationship("Doctor", back_populates="pregnancy_end_requests")

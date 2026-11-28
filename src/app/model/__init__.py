@@ -14,6 +14,7 @@ from .prenatal_record_model import PrenatalRecord
 from .pregnancy_risk_model import PregnancyRisk
 from .risk_analysis_model import RiskPredictionRun, RiskReviewNote
 from .pregnancy_end_request_model import PregnancyEndRequest
+from .pregnancy_closure_model import PregnancyClosure
 from .pregnancy_care_link_model import PregnancyCareLink
 from .doctor_model import Doctor
 from .doctor_verification_review_model import DoctorVerificationReview
