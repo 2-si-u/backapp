@@ -19,9 +19,10 @@ def gestational_days(pregnancy, now=None):
     now = now or datetime.now(KST)
     if pregnancy.pregnancy_due_date:
         return max(0, 280 - (pregnancy.pregnancy_due_date.astimezone(KST).date() - now.astimezone(KST).date()).days)
+    # 기준일은 마지막 생리 시작일이므로 기준일부터의 경과일이 곧 임신 일수입니다.
+    # 등록 당시 주수(pregnancy_gestational_weeks)는 기록용이며, 더하면 이중 계산됩니다.
     reference = pregnancy.pregnancy_gestational_reference
-    elapsed = max(0, (now.date() - reference.astimezone(KST).date()).days) if reference else 0
-    return pregnancy.pregnancy_gestational_weeks * 7 + elapsed
+    return max(0, (now.astimezone(KST).date() - reference.astimezone(KST).date()).days)
 
 
 class DoctorPatientService:

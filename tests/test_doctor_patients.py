@@ -51,7 +51,7 @@ class DoctorPatientTests(unittest.IsolatedAsyncioTestCase):
 
     def test_reference_date_fallback(self):
         now = datetime(2026, 11, 28, tzinfo=timezone.utc)
-        pregnancy = SimpleNamespace(pregnancy_due_date=None, pregnancy_gestational_reference=now - timedelta(days=8), pregnancy_gestational_weeks=20)
+        pregnancy = SimpleNamespace(pregnancy_due_date=None, pregnancy_gestational_reference=now - timedelta(days=148), pregnancy_gestational_weeks=20)
         self.assertEqual(gestational_days(pregnancy, now), 148)
 
     def test_ended_pregnancy_is_not_active(self):
