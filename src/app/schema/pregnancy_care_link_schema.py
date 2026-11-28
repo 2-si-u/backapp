@@ -5,9 +5,11 @@ from datetime import datetime
 class PregnancyCareLinkVO(BaseModel):
     id: int
 
-    preg_care_link_code: str
-    preg_care_link_code_expires_at: datetime
-    preg_care_link_approved_at: datetime
+    preg_care_link_code: str | None = None
+    preg_care_link_code_expires_at: datetime | None = None
+    preg_care_link_approved_at: datetime | None = None
+    preg_care_link_requested_at: datetime
+    preg_care_link_request_status: str
     preg_care_link_status: bool
     preg_care_link_revoked_at: datetime | None = None
 

@@ -7,6 +7,7 @@ from app.infrastructure.redis import start_redis_client
 from app.infrastructure.s3 import start_s3_client
 import app.model
 from app.api import admin_api, doctor_auth_api, ai_api, auth_api, map_api, prenatal_record_api, user_api, doctor_api, babyshop_api, community_api, pregnancy_api, s3_api
+from app.api.doctor_patient_api import doctor_router, mother_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -66,3 +67,5 @@ app.include_router(s3_api.router, prefix="/s3", tags=["s3"])
 # 일반 회원 OAuth와 별도로 의료진 전용 로그인·콜백을 제공합니다.
 app.include_router(doctor_auth_api.router, prefix="/doctors/auth", tags=["doctor-auth"])
 app.include_router(admin_api.router, prefix="/admin", tags=["admin"])
+app.include_router(doctor_router, prefix="/doctors/auth/workspace", tags=["doctor-patients"])
+app.include_router(mother_router, prefix="/pregnancies", tags=["care-requests"])

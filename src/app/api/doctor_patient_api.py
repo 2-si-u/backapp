@@ -1,0 +1,64 @@
+import os
+from urllib.parse import urlsplit
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import select, or_
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.dependency.auth_dependency import get_current_user
+from app.infrastructure.postgresql import get_postgresql_db
+from app.model.doctor_model import Doctor
+from app.schema.common_schema import ApiResponseDTO
+from app.schema.user_schema import UserClaimDTO
+from app.schema.doctor_auth_schema import DoctorSessionDTO
+from app.schema.doctor_patient_schema import CareRequestCreateDTO, CareRequestDecisionDTO
+from app.service.doctor_auth_service import SESSION_COOKIE, DoctorAuthService, get_doctor_auth_service
+from app.api.doctor_auth_api import check_origin
+from app.service.doctor_patient_service import DoctorPatientService
+
+doctor_router = APIRouter()
+mother_router = APIRouter()
+
+
+def response(data):
+    return JSONResponse(ApiResponseDTO(success=True, message="요청 처리 완료", data=data).model_dump(mode="json"),
+        headers={"Cache-Control": "no-store"})
+
+
+async def approved_doctor(request: Request, service: DoctorAuthService = Depends(get_doctor_auth_service)):
+    doctor = await service.session(request.cookies.get(SESSION_COOKIE))
+    if doctor.verification_status != "APPROVED":
+        raise HTTPException(403, "자격 승인 후 이용할 수 있습니다.")
+    return doctor
+
+
+@doctor_router.get("/connections")
+async def connections(doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
+    return response(await DoctorPatientService(db).list_connections(doctor.id))
+
+
+@doctor_router.post("/requests/{link_id}/decision")
+async def decide(link_id: int, values: CareRequestDecisionDTO, request: Request,
+                 doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
+    check_origin(request)
+    return response(await DoctorPatientService(db).decide(doctor.id, link_id, values.decision))
+
+
+@mother_router.get("/doctors")
+async def doctors(query: str = Query(default="", max_length=100),
+                  user: UserClaimDTO = Depends(get_current_user), db: AsyncSession = Depends(get_postgresql_db)):
+    q = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    statement = select(Doctor.id, Doctor.doctor_name, Doctor.doctor_hospital).where(
+        Doctor.doctor_review_status == "APPROVED", Doctor.doctor_status.is_(True), Doctor.doctor_deleted_at.is_(None))
+    if q:
+        statement = statement.where(or_(Doctor.doctor_name.ilike(f"%{q}%", escape="\\"), Doctor.doctor_hospital.ilike(f"%{q}%", escape="\\")))
+    rows = (await db.execute(statement.order_by(Doctor.doctor_hospital, Doctor.doctor_name, Doctor.id).limit(30))).all()
+    return response([{"id": d.id, "doctor_name": d.doctor_name, "doctor_hospital": d.doctor_hospital} for d in rows])
+
+
+@mother_router.post("/{pregnancy_id}/care-requests")
+async def create_request(pregnancy_id: int, values: CareRequestCreateDTO, request: Request,
+                         user: UserClaimDTO = Depends(get_current_user), db: AsyncSession = Depends(get_postgresql_db)):
+    frontend = urlsplit(os.getenv("FRONTEND_URL", "http://localhost:3000"))
+    if request.headers.get("origin") != f"{frontend.scheme}://{frontend.netloc}":
+        raise HTTPException(403, "허용되지 않은 요청입니다.")
+    return response(await DoctorPatientService(db).create_request(pregnancy_id, user.id, values.doctor_id))
