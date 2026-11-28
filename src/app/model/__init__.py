@@ -15,6 +15,7 @@ from .pregnancy_risk_model import PregnancyRisk
 from .pregnancy_end_request_model import PregnancyEndRequest
 from .pregnancy_care_link_model import PregnancyCareLink
 from .doctor_model import Doctor
+from .doctor_verification_review_model import DoctorVerificationReview
 from .hospital_model import Hospital
 from .reservation_model import Reservation
 from .order_model import Order
