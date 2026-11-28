@@ -1,4 +1,4 @@
-"""의료진 전용 OAuth와 임시 가입·로그인 세션. 이번 단계에서는 회원을 생성하지 않습니다."""
+"""의료진 전용 OAuth와 임시 가입·로그인 세션."""
 import hashlib
 import json
 import os
@@ -131,8 +131,12 @@ class DoctorAuthService:
             return "pending", token, "/onboarding"
         self.ensure_active(doctor)
         await self.redis.set(redis_key("session", token), str(doctor.id), ex=SESSION_TTL)
-        route = "/dashboard" if doctor.doctor_verification_status else "/verification"
+        route = "/dashboard" if self.review_status(doctor) == "APPROVED" else "/verification"
         return "session", token, route
+
+    @staticmethod
+    def review_status(doctor):
+        return getattr(doctor, "doctor_review_status", None) or ("APPROVED" if doctor.doctor_verification_status else "PENDING")
 
     @staticmethod
     def ensure_active(doctor):
@@ -153,10 +157,17 @@ class DoctorAuthService:
         if doctor is None:
             raise HTTPException(401, "의료진 계정을 확인할 수 없습니다.")
         self.ensure_active(doctor)
+        status = self.review_status(doctor)
+        submitted = getattr(doctor, "doctor_submitted_at", None)
         return DoctorSessionDTO(id=doctor.id, doctor_name=doctor.doctor_name,
             doctor_phone=doctor.doctor_phone, doctor_profession=doctor.doctor_profession,
-            doctor_hospital=doctor.doctor_hospital, doctor_verification_status=doctor.doctor_verification_status,
-            verification_status="APPROVED" if doctor.doctor_verification_status else "PENDING")
+            doctor_hospital=doctor.doctor_hospital, doctor_verification_status=status == "APPROVED",
+            verification_status=status,
+            doctor_license_number=getattr(doctor, "doctor_license_number", None),
+            doctor_email=getattr(doctor, "doctor_email", None),
+            hospital_id=getattr(doctor, "hospital_id", None),
+            doctor_rejection_reason=getattr(doctor, "doctor_rejection_reason", None),
+            doctor_submitted_at=submitted.isoformat() if submitted else None)
 
     async def clear(self, kind: str, token: str | None):
         if token:
