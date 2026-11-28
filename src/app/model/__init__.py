@@ -11,10 +11,15 @@ from .pregnancy_record_model import PregnancyRecord
 from .pregnancy_symptom_model import PregnancySymptom
 from .calender_model import Calender
 from .prenatal_record_model import PrenatalRecord
+from .prenatal_record_revision_model import PrenatalRecordRevision
+from .clinical_record_access_model import ClinicalRecordAccess, ClinicalRecordAccessEvent
 from .pregnancy_risk_model import PregnancyRisk
+from .risk_analysis_model import RiskPredictionRun, RiskReviewNote
 from .pregnancy_end_request_model import PregnancyEndRequest
+from .pregnancy_closure_model import PregnancyClosure
 from .pregnancy_care_link_model import PregnancyCareLink
 from .doctor_model import Doctor
+from .doctor_verification_review_model import DoctorVerificationReview
 from .hospital_model import Hospital
 from .reservation_model import Reservation
 from .order_model import Order

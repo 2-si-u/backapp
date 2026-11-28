@@ -3,6 +3,7 @@ from enum import Enum
 class PregnancyStatus(str, Enum):
     BIRTH = "BIRTH"                     # 출산 완료
     PREBIRTH = "PREBIRTH"               # 임신 중
+    ENDED = "ENDED"                     # 출산 이외의 임신 종료
 
 class PregEndRequestOutcome(str, Enum):
     PREMATUREBIRTH = "PREMATUREBIRTH"   # 조산
@@ -13,6 +14,7 @@ class PregEndRequestStatus(str, Enum):
     ACCEPT = "ACCEPT"                   # 수리
     REJECT = "REJECT"                   # 반려
     CONSIDERING = "CONSIDERING"         # 검토중
+    CANCELLED = "CANCELLED"             # 의료진 요청 취소
 
 # 산모 증상 일지 - 컨디션 (ERD 값 그대로)
 class PregRecordCondition(str, Enum):
