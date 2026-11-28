@@ -12,6 +12,7 @@ from .pregnancy_symptom_model import PregnancySymptom
 from .calender_model import Calender
 from .prenatal_record_model import PrenatalRecord
 from .prenatal_record_revision_model import PrenatalRecordRevision
+from .clinical_record_access_model import ClinicalRecordAccess, ClinicalRecordAccessEvent
 from .pregnancy_risk_model import PregnancyRisk
 from .risk_analysis_model import RiskPredictionRun, RiskReviewNote
 from .pregnancy_end_request_model import PregnancyEndRequest

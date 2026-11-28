@@ -100,9 +100,11 @@ class DoctorRecordService:
         versions = [(record.id, record.record_version) for record in records]
         runs, notes = {}, {}
         if ids:
+            # None은 별도 열람 승인 검증 후에만 사용하며, 소견은 각 기록의 원 작성자 것으로 제한합니다.
+            owner_condition = RiskReviewNote.doctor_id == doctor_id if doctor_id is not None else tuple_(RiskReviewNote.prenatal_record_id, RiskReviewNote.doctor_id).in_([(record.id, record.doctor_id) for record in records])
             for run in (await self.db.scalars(select(RiskPredictionRun).where(tuple_(RiskPredictionRun.prenatal_record_id, RiskPredictionRun.record_version).in_(versions)).order_by(RiskPredictionRun.id))).all():
                 runs[(run.prenatal_record_id, run.record_version, run.risk_kind)] = run
-            for note in (await self.db.scalars(select(RiskReviewNote).where(tuple_(RiskReviewNote.prenatal_record_id, RiskReviewNote.record_version).in_(versions), RiskReviewNote.doctor_id == doctor_id))).all():
+            for note in (await self.db.scalars(select(RiskReviewNote).where(tuple_(RiskReviewNote.prenatal_record_id, RiskReviewNote.record_version).in_(versions), owner_condition))).all():
                 notes[(note.prenatal_record_id, note.record_version, note.risk_kind)] = note
         return [{"id": r.id, "pregnancy_id": r.pregnancy_id, "record_version": r.record_version,
             "updated_at": r.record_updated_at.isoformat() if r.record_updated_at else None, "title": r.pren_record_title,
@@ -167,6 +169,10 @@ class DoctorRecordService:
 
     async def history(self, doctor_id, pregnancy_id, record_id, page, page_size):
         record = await self.owned_record(doctor_id, pregnancy_id, record_id, read_lock=True)
+        return await self._history_data(record, page, page_size)
+
+    async def _history_data(self, record, page, page_size):
+        # 호출 측에서 담당 권한 또는 별도 열람 승인을 검증한 기록만 전달합니다.
         condition = Revision.prenatal_record_id == record.id
         total = await self.db.scalar(select(func.count()).select_from(Revision).where(condition))
         rows = (await self.db.scalars(select(Revision).where(condition).order_by(Revision.record_version.desc())
@@ -183,7 +189,7 @@ class DoctorRecordService:
                 RiskPredictionRun.record_version.in_(versions)).order_by(RiskPredictionRun.id))).all():
                 runs.setdefault(run.record_version, []).append(prediction_data(run, run.risk_kind))
             for note in (await self.db.scalars(select(RiskReviewNote).where(RiskReviewNote.prenatal_record_id == record.id,
-                RiskReviewNote.doctor_id == doctor_id, RiskReviewNote.record_version.in_(versions)))).all():
+                RiskReviewNote.doctor_id == record.doctor_id, RiskReviewNote.record_version.in_(versions)))).all():
                 notes.setdefault(note.record_version, []).append(review_data(note, note.risk_kind, note.record_version))
         return {"current_version": record.record_version, "page": page, "page_size": page_size, "total": total,
             "revisions": [{"id": row.id, "record_version": row.record_version, "reason": row.reason,
