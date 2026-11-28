@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 from app.enum.user_enum import UserProvider
+from datetime import datetime
 
 # DTO
 class LoginRequestDTO(BaseModel):
@@ -33,6 +34,7 @@ class SocialJoinRequestDTO(BaseModel):
     user_nickname: str
     user_phone: str
     user_name: str
+    user_birth: datetime
     # 필수 약관 동의 (둘 다 True여야 가입 가능, 서버에서 다시 검증)
     agree_terms: bool
     agree_health_data: bool

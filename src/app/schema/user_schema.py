@@ -27,6 +27,7 @@ class UserCreateDTO(BaseModel):
     user_name: str
     user_nickname: str
     user_phone: str
+    user_birth: datetime
 
     class Config:
         from_attributes = True
