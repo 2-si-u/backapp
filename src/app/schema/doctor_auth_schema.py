@@ -17,4 +17,9 @@ class DoctorSessionDTO(BaseModel):
     doctor_profession: str
     doctor_hospital: str
     doctor_verification_status: bool
-    verification_status: Literal["APPROVED", "PENDING"]
+    verification_status: Literal["APPROVED", "PENDING", "REJECTED"]
+    doctor_license_number: str | None = None
+    doctor_email: str | None = None
+    hospital_id: int | None = None
+    doctor_rejection_reason: str | None = None
+    doctor_submitted_at: str | None = None

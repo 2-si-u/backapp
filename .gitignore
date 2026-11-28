@@ -35,6 +35,7 @@ htmlcov/
 # ==============================
 .env
 .env.*
+.admin-local-credentials.txt
 !.env.example
 
 # ==============================

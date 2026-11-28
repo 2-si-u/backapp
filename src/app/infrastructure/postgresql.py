@@ -9,7 +9,7 @@ POSTGRESQL_DATABASE_URL = os.getenv("POSTGRESQL_DATABASE_URL")
 
 # 1. 비동기 전영 DB 엔진 생성
 engine = create_async_engine(
-    POSTGRESQL_DATABASE_URL, echo=True
+    POSTGRESQL_DATABASE_URL, echo=os.getenv("SQL_ECHO", "false").lower() == "true"
 )
 
 # 2. 비동기 세션 생성기 

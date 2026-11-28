@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, String, Text, Boolean, Identity, ForeignKey, DateTime
+from sqlalchemy import BigInteger, String, Text, Boolean, Identity, ForeignKey, DateTime, Integer, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime, timedelta, timezone
 
@@ -17,6 +17,7 @@ KST = timezone(timedelta(hours=9))  # UTC+9
 
 class Doctor(Base):
     __tablename__ = "doctors"  # 의료진
+    __table_args__ = (UniqueConstraint("doctor_provider", "doctor_provider_id", name="uq_doctors_provider_identity"),)
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)  # 기본키 (PK)
     doctor_name: Mapped[str] = mapped_column(String(40), nullable=False)  # 실명
@@ -26,6 +27,13 @@ class Doctor(Base):
     doctor_verification_file_key: Mapped[str | None] = mapped_column(Text)  # 증빙 파일 식별자
     doctor_verification_status: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)  # 자격 검증 상태
     doctor_hospital: Mapped[str] = mapped_column(Text, nullable=False)  # 소속 병원명
+    # 기존 로그인 DTO와의 호환성을 위해 bool을 유지하고 검토 상태를 함께 갱신합니다.
+    doctor_review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", server_default="PENDING")
+    hospital_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("hospitals.id"))
+    doctor_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    doctor_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    doctor_rejection_reason: Mapped[str | None] = mapped_column(Text)
+    doctor_submission_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     doctor_provider: Mapped[str] = mapped_column(String(40), nullable=False)  # 소셜 로그인 제공자 (GOOGLE, NAVER, KAKAO)
     doctor_provider_id: Mapped[str] = mapped_column(String(255), nullable=False)  # 제공자 회원 ID
     doctor_email: Mapped[str] = mapped_column(String(255), nullable=False)  # 이메일
