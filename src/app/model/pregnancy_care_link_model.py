@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import BigInteger, String, Boolean, DateTime, Identity, ForeignKey
+from sqlalchemy import BigInteger, String, Boolean, DateTime, Identity, ForeignKey, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 # PostgreSQL의 Base를 상속받아서 서버가 켜질 때 동기화시킨다.
@@ -24,6 +24,10 @@ class PregnancyCareLink(Base):
     preg_care_link_request_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
     preg_care_link_status: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)  # 연결 상태
     preg_care_link_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 연결 해제 일시
+    share_symptoms: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    share_guardian_contacts: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    sharing_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    sharing_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # 관계
     pregnancy_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pregnancies.id"), nullable=False)  # 외래키 (FK)
