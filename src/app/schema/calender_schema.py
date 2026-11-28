@@ -13,3 +13,13 @@ class CalenderVO(BaseModel):
     calender_push: bool = False
 
     pregnancy_id: int
+
+
+class CalenderCreateDTO(BaseModel):
+    id: int
+
+    calender
+
+
+class CalenderUpdateDTO(BaseModel):
+    
