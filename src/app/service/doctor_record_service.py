@@ -49,7 +49,7 @@ class DoctorRecordService:
         if not pregnancy or not owner or not owner.user_status or owner.user_deleted_at:
             raise HTTPException(404, "접근 가능한 산모를 찾을 수 없습니다.")
         if write and not pregnancy_active(pregnancy):
-            raise HTTPException(409, "관리가 종료된 임신은 읽기 전용입니다.")
+            raise HTTPException(409, "종료된 임신은 읽기 전용입니다.")
         return pregnancy
 
     async def create(self, doctor_id, pregnancy_id, values):

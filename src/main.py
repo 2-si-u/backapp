@@ -9,6 +9,7 @@ import app.model
 from app.api import admin_api, doctor_auth_api, ai_api, auth_api, map_api, prenatal_record_api, user_api, doctor_api, babyshop_api, community_api, pregnancy_api, s3_api
 from app.api.doctor_patient_api import doctor_router, mother_router
 from app.api.doctor_record_api import router as doctor_record_router
+from app.api.doctor_appointment_api import router as doctor_appointment_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -71,3 +72,4 @@ app.include_router(admin_api.router, prefix="/admin", tags=["admin"])
 app.include_router(doctor_router, prefix="/doctors/auth/workspace", tags=["doctor-patients"])
 app.include_router(mother_router, prefix="/pregnancies", tags=["care-requests"])
 app.include_router(doctor_record_router, prefix="/doctors/auth/workspace", tags=["doctor-records"])
+app.include_router(doctor_appointment_router, prefix="/doctors/auth/workspace", tags=["doctor-appointments"])

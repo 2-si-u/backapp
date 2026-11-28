@@ -129,11 +129,13 @@ class DoctorPatientService:
             if not link.preg_care_link_status or pregnancy.id in seen:
                 continue
             seen.add(pregnancy.id)
-            total_days = gestational_days(pregnancy, pregnancy.pregnancy_ended_on)
+            active = pregnancy_active(pregnancy)
+            can_date_archive = pregnancy.pregnancy_ended_on and (pregnancy.pregnancy_due_date or pregnancy.pregnancy_gestational_reference)
+            total_days = gestational_days(pregnancy, pregnancy.pregnancy_ended_on) if active or can_date_archive else None
             patients.append({"pregnancy_id": pregnancy.id, "mother_name": user.user_name,
                 "mother_phone": user.user_phone, "baby_names": names.get(pregnancy.id, []),
-                "weeks": total_days // 7, "days": total_days % 7,
+                "weeks": total_days // 7 if total_days is not None else None, "days": total_days % 7 if total_days is not None else None,
                 "due_date": pregnancy.pregnancy_due_date.isoformat() if pregnancy.pregnancy_due_date else None,
-                "status": "active" if pregnancy_active(pregnancy) else "ended",
+                "status": "active" if active else "ended", "pregnancy_status": pregnancy.pregnancy_status,
                 "ended_on": pregnancy.pregnancy_ended_on.isoformat() if pregnancy.pregnancy_ended_on else None})
         return {"patients": patients, "requests": requests}
