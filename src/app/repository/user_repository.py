@@ -1,3 +1,4 @@
+from enum import Enum
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
 from fastapi import Depends
@@ -61,14 +62,24 @@ class UserRepository:
         return result.scalar()
 
 
+    async def exists_user_by_code(self, user_code: str) -> bool:
+        query = select(exists().where(User.user_code == user_code))
+        result = await self.db.execute(query)
+        return result.scalar()
+
+
     # 3. 소셜 회원가입 (소셜 로그인 + 추가정보 입력 후에만 호출)
     # agree_values가 있으면 users와 agrees를 하나의 트랜잭션으로 저장한다
     # (둘 중 하나라도 실패하면 전체 롤백)
     async def create_user(
-        self, new_user: UserCreateDTO, agree_values: dict | None = None
+        self, new_user: UserCreateDTO, user_code: str, agree_values: dict | None = None
     ) -> UserClaimDTO:
-        # pydantic -> dict (enum은 문자열로 변환)
-        values = new_user.model_dump(mode="json")
+        # pydantic -> dict (enum만 문자열로 변환, datetime은 그대로 유지)
+        values = {
+            key: (value.value if isinstance(value, Enum) else value)
+            for key, value in new_user.model_dump().items()
+        }
+        values["user_code"] = user_code  # 서버에서 자동 생성한 보호자 초대 코드
         query = (
             insert(User)
             .values(**values)

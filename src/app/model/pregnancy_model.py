@@ -21,14 +21,14 @@ class Pregnancy(Base):
     __tablename__ = "pregnancies"  # 임신 정보
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)  # 기본키 (PK)
-    pregnancy_previous_pregnancy: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 이전 임신 횟수
     pregnancy_previous_birth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 이전 출산 횟수
-    pregnancy_gestational_weeks: Mapped[int] = mapped_column(SmallInteger, nullable=False)  # 등록 당시 임신 주수
-    pregnancy_gestational_reference: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 임신 주수 기준일
+    pregnancy_gestational_weeks: Mapped[int | None] = mapped_column(SmallInteger)  # 등록 당시 임신 주수 (미입력 시 NULL)
+    pregnancy_gestational_reference: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)  # 임신 주수 기준일 (마지막 생리 시작일)
     pregnancy_due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 출산 예정일
     pregnancy_status: Mapped[str] = mapped_column(String(40), nullable=False, default="PREBIRTH")  # 임신 상태 (BIRTH, PREBIRTH)
     pregnancy_ended_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 종료일
-    pregnancy_code: Mapped[str] = mapped_column(String(20), nullable=False)  # 보호자 승인 코드
+    pregnancy_premature_birth: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)  # 조산 경험 횟수
+    pregnancy_miscarriage: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)  # 유산 경험 횟수
 
     # 관계
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)  # 외래키 (FK)

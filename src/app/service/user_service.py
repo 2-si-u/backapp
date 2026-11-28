@@ -9,6 +9,8 @@ from app.schema.common_schema import PageResponseDTO
 from app.util.security_util import get_password_hash
 import math
 import os
+import secrets
+import string
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -47,11 +49,21 @@ class UserService:
             raise HTTPException(status_code=400, detail="필수 약관에 동의해야 가입할 수 있습니다.")
 
         await self.check_duplicate_user(user.user_email, user.user_provider)
-        return await self.repo.create_user(user, {
+        user_code = await self._generate_unique_user_code()
+        return await self.repo.create_user(user, user_code, {
             "agree_terms_version": TERMS_VERSION,
             "agree_health_data_version": HEALTH_DATA_VERSION,
         })
 
+
+    # 보호자 초대 코드 자동 생성 (영문 대문자 + 숫자, "XXXXXX-XXXXXX" 형식, 중복이면 재생성)
+    async def _generate_unique_user_code(self) -> str:
+        alphabet = string.ascii_uppercase + string.digits
+        for _ in range(10):
+            code = "-".join("".join(secrets.choice(alphabet) for _ in range(6)) for _ in range(2))
+            if not await self.repo.exists_user_by_code(code):
+                return code
+        raise HTTPException(status_code=500, detail="초대 코드를 생성하지 못했습니다.")
 
     # 일반 사용자 OAuth 로그인에서 사용합니다. 미가입자는 None을 반환합니다.
     async def get_user_by_email_and_provider(self, user_email: str, user_provider: str):
