@@ -14,9 +14,28 @@ from app.schema.doctor_patient_schema import CareRequestCreateDTO, CareRequestDe
 from app.service.doctor_auth_service import SESSION_COOKIE, DoctorAuthService, get_doctor_auth_service
 from app.api.doctor_auth_api import check_origin
 from app.service.doctor_patient_service import DoctorPatientService
+from app.service.auth_service import AuthService, get_auth_service
+from app.model.user_model import User
 
 doctor_router = APIRouter()
 mother_router = APIRouter()
+
+
+async def active_mother(request: Request, user: UserClaimDTO = Depends(get_current_user),
+                        db: AsyncSession = Depends(get_postgresql_db),
+                        auth: AuthService = Depends(get_auth_service)):
+    if await auth.is_blacklisted_token(request.cookies.get("access_token")):
+        raise HTTPException(401, "다시 로그인해 주세요.")
+    member = await db.get(User, user.id)
+    if not member or not member.user_status or member.user_deleted_at:
+        raise HTTPException(403, "이용할 수 없는 회원입니다.")
+    return user
+
+
+def check_mother_origin(request):
+    frontend = urlsplit(os.getenv("FRONTEND_URL", "http://localhost:3000"))
+    if request.headers.get("origin") != f"{frontend.scheme}://{frontend.netloc}":
+        raise HTTPException(403, "허용되지 않은 요청입니다.")
 
 
 def response(data):
@@ -45,7 +64,7 @@ async def decide(link_id: int, values: CareRequestDecisionDTO, request: Request,
 
 @mother_router.get("/doctors")
 async def doctors(query: str = Query(default="", max_length=100),
-                  user: UserClaimDTO = Depends(get_current_user), db: AsyncSession = Depends(get_postgresql_db)):
+                  user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
     q = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     statement = select(Doctor.id, Doctor.doctor_name, Doctor.doctor_hospital).where(
         Doctor.doctor_review_status == "APPROVED", Doctor.doctor_status.is_(True), Doctor.doctor_deleted_at.is_(None))
@@ -57,8 +76,18 @@ async def doctors(query: str = Query(default="", max_length=100),
 
 @mother_router.post("/{pregnancy_id}/care-requests")
 async def create_request(pregnancy_id: int, values: CareRequestCreateDTO, request: Request,
-                         user: UserClaimDTO = Depends(get_current_user), db: AsyncSession = Depends(get_postgresql_db)):
-    frontend = urlsplit(os.getenv("FRONTEND_URL", "http://localhost:3000"))
-    if request.headers.get("origin") != f"{frontend.scheme}://{frontend.netloc}":
-        raise HTTPException(403, "허용되지 않은 요청입니다.")
+                         user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
+    check_mother_origin(request)
     return response(await DoctorPatientService(db).create_request(pregnancy_id, user.id, values.doctor_id))
+
+
+@mother_router.get("/care-context")
+async def maternal_context(user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
+    return response(await DoctorPatientService(db).maternal_context(user.id))
+
+
+@mother_router.delete("/{pregnancy_id}/care-requests/{link_id}")
+async def cancel_request(pregnancy_id: int, link_id: int, request: Request,
+                         user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
+    check_mother_origin(request)
+    return response(await DoctorPatientService(db).cancel_request(user.id, pregnancy_id, link_id))

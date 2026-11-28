@@ -28,6 +28,43 @@ class DoctorPatientService:
     def __init__(self, db):
         self.db = db
 
+    async def maternal_context(self, user_id):
+        """산모 본인 명의의 진행 중인 임신과 그 임신의 요청만 반환합니다."""
+        pregnancies = (await self.db.scalars(select(Pregnancy).where(
+            Pregnancy.user_id == user_id, Pregnancy.pregnancy_status == "PREBIRTH",
+            Pregnancy.pregnancy_ended_on.is_(None)).order_by(Pregnancy.id.desc()))).all()
+        ids = [pregnancy.id for pregnancy in pregnancies]
+        names = {}
+        requests = []
+        if ids:
+            for fetus in (await self.db.scalars(select(Fetus).where(Fetus.pregnancy_id.in_(ids)).order_by(Fetus.id))).all():
+                names.setdefault(fetus.pregnancy_id, []).append(fetus.fetus_name)
+            rows = (await self.db.execute(select(Link, Doctor).join(Doctor, Link.doctor_id == Doctor.id)
+                .where(Link.pregnancy_id.in_(ids)).order_by(Link.preg_care_link_requested_at.desc(), Link.id.desc()))).all()
+            for link, doctor in rows:
+                requests.append({"id": link.id, "pregnancy_id": link.pregnancy_id, "doctor_id": doctor.id,
+                    "doctor_name": doctor.doctor_name, "doctor_hospital": doctor.doctor_hospital,
+                    "status": link.preg_care_link_request_status,
+                    "requested_at": link.preg_care_link_requested_at.isoformat(),
+                    "approved_at": link.preg_care_link_approved_at.isoformat() if link.preg_care_link_approved_at else None})
+        return {"pregnancies": [{"id": p.id, "baby_names": names.get(p.id, []),
+            "due_date": p.pregnancy_due_date.isoformat() if p.pregnancy_due_date else None} for p in pregnancies],
+            "requests": requests}
+
+    async def cancel_request(self, user_id, pregnancy_id, link_id):
+        link = (await self.db.execute(select(Link).join(Pregnancy, Link.pregnancy_id == Pregnancy.id).where(
+            Link.id == link_id, Link.pregnancy_id == pregnancy_id, Pregnancy.user_id == user_id)
+            .with_for_update(of=Link))).scalar_one_or_none()
+        if not link:
+            raise HTTPException(404, "본인의 연결 요청을 찾을 수 없습니다.")
+        if link.preg_care_link_request_status != "PENDING":
+            raise HTTPException(409, "수락 대기 중인 요청만 취소할 수 있습니다.")
+        link.preg_care_link_request_status = "CANCELLED"
+        link.preg_care_link_status = False
+        link.preg_care_link_revoked_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        return {"id": link.id, "status": "CANCELLED"}
+
     async def create_request(self, pregnancy_id, user_id, doctor_id):
         # 임신 행 잠금으로 같은 임신의 동시 중복 요청을 직렬화합니다.
         pregnancy = (await self.db.execute(select(Pregnancy).where(

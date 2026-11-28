@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from fastapi import HTTPException
 from pydantic import ValidationError
-from app.api.doctor_patient_api import approved_doctor
+from app.api.doctor_patient_api import approved_doctor, active_mother
 from app.schema.doctor_patient_schema import CareRequestCreateDTO, CareRequestDecisionDTO
 from app.service.doctor_patient_service import gestational_days, pregnancy_active, DoctorPatientService
 
@@ -57,3 +57,34 @@ class DoctorPatientTests(unittest.IsolatedAsyncioTestCase):
     def test_ended_pregnancy_is_not_active(self):
         self.assertFalse(pregnancy_active(SimpleNamespace(pregnancy_status="BIRTH", pregnancy_ended_on=None)))
         self.assertFalse(pregnancy_active(SimpleNamespace(pregnancy_status="PREBIRTH", pregnancy_ended_on=datetime.now(timezone.utc))))
+
+    async def test_logged_out_mother_token_is_blocked(self):
+        auth = SimpleNamespace(is_blacklisted_token=AsyncMock(return_value=True))
+        db = SimpleNamespace(get=AsyncMock())
+        with self.assertRaises(HTTPException) as caught:
+            await active_mother(SimpleNamespace(cookies={"access_token": "revoked"}), SimpleNamespace(id=1), db, auth)
+        self.assertEqual(caught.exception.status_code, 401)
+        db.get.assert_not_awaited()
+
+    async def test_inactive_mother_is_blocked(self):
+        auth = SimpleNamespace(is_blacklisted_token=AsyncMock(return_value=False))
+        db = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(user_status=False, user_deleted_at=None)))
+        with self.assertRaises(HTTPException) as caught:
+            await active_mother(SimpleNamespace(cookies={"access_token": "test"}), SimpleNamespace(id=1), db, auth)
+        self.assertEqual(caught.exception.status_code, 403)
+
+    async def test_cannot_cancel_another_mothers_request(self):
+        db = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: None)), commit=AsyncMock())
+        with self.assertRaises(HTTPException) as caught:
+            await DoctorPatientService(db).cancel_request(2, 1, 1)
+        self.assertEqual(caught.exception.status_code, 404)
+        db.commit.assert_not_awaited()
+
+    async def test_processed_request_cannot_be_cancelled(self):
+        for status in ("APPROVED", "REJECTED", "CANCELLED", "REVOKED"):
+            row = SimpleNamespace(preg_care_link_request_status=status)
+            db = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: row)), commit=AsyncMock())
+            with self.assertRaises(HTTPException) as caught:
+                await DoctorPatientService(db).cancel_request(1, 1, 1)
+            self.assertEqual(caught.exception.status_code, 409)
+            db.commit.assert_not_awaited()
