@@ -12,5 +12,9 @@ class PrenatalRecordVO(BaseModel):
     pren_record_test_results: str | None = None
     pren_record_created_at: datetime
 
-    fetus_id: int
+    pregnancy_id: int
+    fetus_id: int | None = None
+    pren_record_title: str
+    feature_schema_version: str
+    feature_values: dict
     doctor_id: int
