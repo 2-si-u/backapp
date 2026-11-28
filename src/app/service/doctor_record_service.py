@@ -2,7 +2,7 @@ import hashlib
 import json
 from datetime import datetime, time, timezone
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, func, tuple_
 from sqlalchemy.exc import IntegrityError
 from app.config.risk_features import FEATURES, FEATURE_SCHEMA_VERSION, KINDS
 from app.model.pregnancy_model import Pregnancy
@@ -10,17 +10,19 @@ from app.model.user_model import User
 from app.model.fetus_model import Fetus
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.model.prenatal_record_model import PrenatalRecord
+from app.model.prenatal_record_revision_model import PrenatalRecordRevision as Revision
+from app.config.record_snapshots import record_snapshot, snapshot_changes
 from app.model.risk_analysis_model import RiskPredictionRun, RiskReviewNote
 from app.service.doctor_patient_service import pregnancy_active, KST
 
 
-def review_data(note, kind):
-    return {"risk_kind": kind, "note_text": note.note_text if note else "", "checked_items": note.checked_items if note else [],
+def review_data(note, kind, record_version=1):
+    return {"risk_kind": kind, "record_version": record_version, "note_text": note.note_text if note else "", "checked_items": note.checked_items if note else [],
         "version": note.version if note else 0, "updated_at": note.updated_at.isoformat() if note else None}
 
 
 def prediction_data(run, kind):
-    return {"id": run.id if run else None, "risk_kind": kind, "status": run.status if run else "NOT_CONFIGURED",
+    return {"id": run.id if run else None, "record_version": run.record_version if run else None, "risk_kind": kind, "status": run.status if run else "NOT_CONFIGURED",
         "feature_schema_version": run.feature_schema_version if run else None,
         "input_snapshot": run.input_snapshot if run else None,
         "created_at": run.created_at.isoformat() if run else None,
@@ -73,6 +75,8 @@ class DoctorRecordService:
         self.db.add(record)
         try:
             await self.db.flush()
+            self.db.add(Revision(prenatal_record_id=record.id, record_version=1, doctor_id=doctor_id,
+                snapshot=record_snapshot(record), reason="최초 기록"))
             for kind in KINDS:
                 # 실제 모델은 호출하지 않습니다. 결측은 null로 보존합니다.
                 snapshot = {spec["key"]: values.features.get(spec["key"]) for spec in FEATURES if kind in spec["groups"]}
@@ -89,19 +93,103 @@ class DoctorRecordService:
         await self.require_care(doctor_id, pregnancy_id)
         records = (await self.db.scalars(select(PrenatalRecord).where(PrenatalRecord.pregnancy_id == pregnancy_id,
             PrenatalRecord.doctor_id == doctor_id).order_by(PrenatalRecord.pren_record_visited_at.desc(), PrenatalRecord.id.desc()).limit(100))).all()
+        return {"records": list(reversed(await self.serialize_records(doctor_id, records))), "limit": 100}
+
+    async def serialize_records(self, doctor_id, records):
         ids = [record.id for record in records]
+        versions = [(record.id, record.record_version) for record in records]
         runs, notes = {}, {}
         if ids:
-            for run in (await self.db.scalars(select(RiskPredictionRun).where(RiskPredictionRun.prenatal_record_id.in_(ids)).order_by(RiskPredictionRun.id))).all():
-                runs[(run.prenatal_record_id, run.risk_kind)] = run
-            for note in (await self.db.scalars(select(RiskReviewNote).where(RiskReviewNote.prenatal_record_id.in_(ids), RiskReviewNote.doctor_id == doctor_id))).all():
-                notes[(note.prenatal_record_id, note.risk_kind)] = note
-        return {"records": [{"id": r.id, "pregnancy_id": r.pregnancy_id, "title": r.pren_record_title,
+            for run in (await self.db.scalars(select(RiskPredictionRun).where(tuple_(RiskPredictionRun.prenatal_record_id, RiskPredictionRun.record_version).in_(versions)).order_by(RiskPredictionRun.id))).all():
+                runs[(run.prenatal_record_id, run.record_version, run.risk_kind)] = run
+            for note in (await self.db.scalars(select(RiskReviewNote).where(tuple_(RiskReviewNote.prenatal_record_id, RiskReviewNote.record_version).in_(versions), RiskReviewNote.doctor_id == doctor_id))).all():
+                notes[(note.prenatal_record_id, note.record_version, note.risk_kind)] = note
+        return [{"id": r.id, "pregnancy_id": r.pregnancy_id, "record_version": r.record_version,
+            "updated_at": r.record_updated_at.isoformat() if r.record_updated_at else None, "title": r.pren_record_title,
             "visited_at": r.pren_record_visited_at.astimezone(KST).isoformat(), "notes": r.pren_record_examination_notes or "",
             "test_results": r.pren_record_test_results or "", "feature_values": r.feature_values,
             "feature_schema_version": r.feature_schema_version,
-            "predictions": [prediction_data(runs.get((r.id, kind)), kind) for kind in KINDS],
-            "reviews": [review_data(notes.get((r.id, kind)), kind) for kind in KINDS]} for r in reversed(records)], "limit": 100}
+            "predictions": [prediction_data(runs.get((r.id, r.record_version, kind)), kind) for kind in KINDS],
+            "reviews": [review_data(notes.get((r.id, r.record_version, kind)), kind, r.record_version) for kind in KINDS]} for r in records]
+
+    async def owned_record(self, doctor_id, pregnancy_id, record_id, write=False, read_lock=False):
+        await self.require_care(doctor_id, pregnancy_id, write=write)
+        query = select(PrenatalRecord).where(PrenatalRecord.id == record_id,
+            PrenatalRecord.pregnancy_id == pregnancy_id, PrenatalRecord.doctor_id == doctor_id)
+        record = await self.db.scalar(query.with_for_update() if write else query.with_for_update(read=True) if read_lock else query)
+        if not record: raise HTTPException(404, "본인이 작성한 검진을 찾을 수 없습니다.")
+        return record
+
+    async def detail(self, doctor_id, pregnancy_id, record_id):
+        record = await self.owned_record(doctor_id, pregnancy_id, record_id)
+        return (await self.serialize_records(doctor_id, [record]))[0]
+
+    async def correct(self, doctor_id, pregnancy_id, record_id, values):
+        record = await self.owned_record(doctor_id, pregnancy_id, record_id, write=True)
+        key = str(values.submission_key)
+        payload = values.model_dump(mode="json", exclude={"submission_key"})
+        digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        existing = await self.db.scalar(select(Revision).where(Revision.doctor_id == doctor_id, Revision.submission_key == key))
+        if existing:
+            if existing.prenatal_record_id != record_id or existing.payload_hash != digest:
+                raise HTTPException(409, "다른 내용에 이미 사용된 정정 요청입니다.")
+            return {"id": record.id, "record_version": existing.record_version}
+        if record.record_version != values.expected_record_version:
+            raise HTTPException(409, "검진이 이미 정정됐습니다. 최신 버전을 확인하고 다시 입력해 주세요.")
+        if record.feature_schema_version != values.feature_schema_version:
+            raise HTTPException(409, "입력 항목 버전이 달라 이 화면에서 정정할 수 없습니다.")
+        visited_at = record.pren_record_visited_at if record.pren_record_visited_at.astimezone(KST).date() == values.visit_date else datetime.combine(values.visit_date, time.min, tzinfo=KST)
+        if (record.pren_record_title == values.title and visited_at == record.pren_record_visited_at
+            and (record.pren_record_examination_notes or "") == values.notes and (record.pren_record_test_results or "") == values.test_results
+            and record.feature_values == values.features):
+            raise HTTPException(422, "변경된 검진 내용이 없습니다.")
+        initial = await self.db.scalar(select(Revision.id).where(Revision.prenatal_record_id == record.id, Revision.record_version == record.record_version))
+        if not initial: raise HTTPException(409, "원본 이력이 없습니다. 검진 이력 마이그레이션을 확인해 주세요.")
+        record.pren_record_title = values.title
+        record.pren_record_visited_at = visited_at
+        record.pren_record_examination_notes = values.notes
+        record.pren_record_test_results = values.test_results
+        record.feature_values = dict(values.features)
+        record.record_version += 1
+        record.record_updated_at = datetime.now(timezone.utc)
+        self.db.add(Revision(prenatal_record_id=record.id, record_version=record.record_version, doctor_id=doctor_id,
+            snapshot=record_snapshot(record), reason=values.correction_reason, submission_key=key, payload_hash=digest))
+        for kind in KINDS:
+            snapshot = {spec["key"]: values.features.get(spec["key"]) for spec in FEATURES if kind in spec["groups"]}
+            self.db.add(RiskPredictionRun(prenatal_record_id=record.id, record_version=record.record_version, risk_kind=kind,
+                status="NOT_CONFIGURED", feature_schema_version=record.feature_schema_version, input_snapshot=snapshot))
+            self.db.add(RiskReviewNote(prenatal_record_id=record.id, doctor_id=doctor_id, risk_kind=kind, record_version=record.record_version))
+        try: await self.db.commit()
+        except IntegrityError:
+            await self.db.rollback()
+            raise HTTPException(409, "정정 요청이 이미 처리됐습니다. 최신 이력을 확인해 주세요.") from None
+        return {"id": record.id, "record_version": record.record_version}
+
+    async def history(self, doctor_id, pregnancy_id, record_id, page, page_size):
+        record = await self.owned_record(doctor_id, pregnancy_id, record_id, read_lock=True)
+        condition = Revision.prenatal_record_id == record.id
+        total = await self.db.scalar(select(func.count()).select_from(Revision).where(condition))
+        rows = (await self.db.scalars(select(Revision).where(condition).order_by(Revision.record_version.desc())
+            .offset((page - 1) * page_size).limit(page_size))).all()
+        versions = [row.record_version for row in rows]
+        prior = {}
+        if versions:
+            for row in (await self.db.scalars(select(Revision).where(Revision.prenatal_record_id == record.id,
+                Revision.record_version.in_([version - 1 for version in versions if version > 1])))).all():
+                prior[row.record_version] = row.snapshot
+        runs, notes = {}, {}
+        if versions:
+            for run in (await self.db.scalars(select(RiskPredictionRun).where(RiskPredictionRun.prenatal_record_id == record.id,
+                RiskPredictionRun.record_version.in_(versions)).order_by(RiskPredictionRun.id))).all():
+                runs.setdefault(run.record_version, []).append(prediction_data(run, run.risk_kind))
+            for note in (await self.db.scalars(select(RiskReviewNote).where(RiskReviewNote.prenatal_record_id == record.id,
+                RiskReviewNote.doctor_id == doctor_id, RiskReviewNote.record_version.in_(versions)))).all():
+                notes.setdefault(note.record_version, []).append(review_data(note, note.risk_kind, note.record_version))
+        return {"current_version": record.record_version, "page": page, "page_size": page_size, "total": total,
+            "revisions": [{"id": row.id, "record_version": row.record_version, "reason": row.reason,
+                "created_at": row.created_at.isoformat(), "snapshot": row.snapshot,
+                "changes": snapshot_changes(prior[row.record_version - 1], row.snapshot) if row.record_version - 1 in prior else [],
+                "predictions": runs.get(row.record_version, []), "reviews": notes.get(row.record_version, [])} for row in rows]}
 
     async def save_review(self, doctor_id, pregnancy_id, record_id, kind, values):
         await self.require_care(doctor_id, pregnancy_id, write=True)
@@ -109,16 +197,18 @@ class DoctorRecordService:
             PrenatalRecord.pregnancy_id == pregnancy_id, PrenatalRecord.doctor_id == doctor_id).with_for_update())
         if not record:
             raise HTTPException(404, "본인이 작성한 검진을 찾을 수 없습니다.")
+        if record.record_version != values.expected_record_version:
+            raise HTTPException(409, "검진이 정정됐습니다. 최신 검진 버전에서 소견을 다시 확인해 주세요.")
         note = await self.db.scalar(select(RiskReviewNote).where(RiskReviewNote.prenatal_record_id == record_id,
-            RiskReviewNote.doctor_id == doctor_id, RiskReviewNote.risk_kind == kind).with_for_update())
+            RiskReviewNote.doctor_id == doctor_id, RiskReviewNote.risk_kind == kind, RiskReviewNote.record_version == record.record_version).with_for_update())
         if (note.version if note else 0) != values.expected_version:
             raise HTTPException(409, "검토 내용이 변경됐습니다. 새로고침 후 다시 확인해 주세요.")
         if not note:
-            note = RiskReviewNote(prenatal_record_id=record_id, doctor_id=doctor_id, risk_kind=kind, version=0)
+            note = RiskReviewNote(prenatal_record_id=record_id, doctor_id=doctor_id, risk_kind=kind, record_version=record.record_version, version=0)
             self.db.add(note)
         note.note_text = values.note_text
         note.checked_items = list(dict.fromkeys(values.checked_items))
         note.version += 1
         note.updated_at = datetime.now(timezone.utc)
         await self.db.commit()
-        return review_data(note, kind)
+        return review_data(note, kind, record.record_version)

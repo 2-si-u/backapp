@@ -14,6 +14,7 @@ class RiskPredictionRun(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     prenatal_record_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("prenatal_records.id"), nullable=False, index=True)
     risk_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    record_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="NOT_CONFIGURED")
     feature_schema_version: Mapped[str] = mapped_column(String(40), nullable=False)
     input_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
@@ -30,11 +31,12 @@ class RiskPredictionRun(Base):
 
 class RiskReviewNote(Base):
     __tablename__ = "risk_review_notes"
-    __table_args__ = (UniqueConstraint("prenatal_record_id", "doctor_id", "risk_kind", name="uq_risk_review_owner"),)
+    __table_args__ = (UniqueConstraint("prenatal_record_id", "doctor_id", "risk_kind", "record_version", name="uq_risk_review_owner"),)
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     prenatal_record_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("prenatal_records.id"), nullable=False)
     doctor_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("doctors.id"), nullable=False)
     risk_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    record_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     note_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     checked_items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

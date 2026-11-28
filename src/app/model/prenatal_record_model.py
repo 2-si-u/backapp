@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import BigInteger, Text, DateTime, Identity, ForeignKey, String, UniqueConstraint
+from sqlalchemy import BigInteger, Text, DateTime, Identity, ForeignKey, String, UniqueConstraint, Integer
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +25,8 @@ class PrenatalRecord(Base):
     feature_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     submission_key: Mapped[str | None] = mapped_column(String(36))
     payload_hash: Mapped[str | None] = mapped_column(String(64))
+    record_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    record_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     pren_record_visited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)  # 검진 일시
     pren_record_confirmed_due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 병원 확인 출산 예정일
     pren_record_examination_notes: Mapped[str | None] = mapped_column(Text)  # 검진 내용

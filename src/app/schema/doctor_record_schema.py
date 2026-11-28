@@ -10,16 +10,14 @@ RiskKind = Literal["MATERNAL", "PRETERM"]
 ReviewItem = Literal["verify_inputs", "review_context", "plan_follow_up"]
 
 
-class DoctorRecordCreateDTO(BaseModel):
+class DoctorRecordValuesDTO(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    submission_key: UUID
     visit_date: date
     title: str = Field(min_length=1, max_length=100)
     notes: str = Field(default="", max_length=10000)
     test_results: str = Field(default="", max_length=10000)
     feature_schema_version: Literal["draft-v1"]
     features: dict[str, float | None] = Field(default_factory=dict)
-    fetus_id: int | None = Field(default=None, gt=0)
 
     @field_validator("visit_date")
     @classmethod
@@ -46,8 +44,20 @@ class DoctorRecordCreateDTO(BaseModel):
         return values
 
 
+class DoctorRecordCreateDTO(DoctorRecordValuesDTO):
+    submission_key: UUID
+    fetus_id: int | None = Field(default=None, gt=0)
+
+
+class DoctorRecordCorrectionDTO(DoctorRecordValuesDTO):
+    submission_key: UUID
+    expected_record_version: int = Field(ge=1)
+    correction_reason: str = Field(min_length=1, max_length=1000)
+
+
 class RiskReviewUpdateDTO(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     expected_version: int = Field(ge=0)
+    expected_record_version: int = Field(default=1, ge=1)
     note_text: str = Field(default="", max_length=4000)
     checked_items: list[ReviewItem] = Field(default_factory=list, max_length=3)
