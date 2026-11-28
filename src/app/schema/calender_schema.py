@@ -15,11 +15,11 @@ class CalenderVO(BaseModel):
     pregnancy_id: int
 
 
-class CalenderCreateDTO(BaseModel):
-    id: int
+# class CalenderCreateDTO(BaseModel):
+#     id: int
 
-    calender
+#     calender
 
 
-class CalenderUpdateDTO(BaseModel):
+# class CalenderUpdateDTO(BaseModel):
     
