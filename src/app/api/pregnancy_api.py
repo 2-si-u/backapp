@@ -1,12 +1,26 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Path, Response, status
 
 from app.dependency.auth_dependency import get_current_user
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.user_schema import UserClaimDTO
 from app.schema.pregnancy_schema import PregnancyCreateDTO, PregnancyCreateResponseDTO, PregnancyVO
 from app.service.pregnancy_service import PregnancyService, get_pregnancy_service
+from app.schema.pregnancy_home_schema import PregnancyHomeResponse
+from app.service.pregnancy_home_service import PregnancyHomeService, get_pregnancy_home_service
 
 router = APIRouter()
+
+
+@router.get("/{pregnancy_id}/home", response_model=ApiResponseDTO[PregnancyHomeResponse])
+async def get_pregnancy_home(
+    response: Response,
+    pregnancy_id: int = Path(gt=0),
+    claims: UserClaimDTO = Depends(get_current_user),
+    service: PregnancyHomeService = Depends(get_pregnancy_home_service),
+):
+    response.headers["Cache-Control"] = "no-store"
+    result = await service.get_home(claims.id, pregnancy_id)
+    return ApiResponseDTO(success=True, message="임신 홈 조회 성공", data=result)
 
 
 # 로그인한 사용자의 현재 임신 정보 조회 (등록된 임신 정보가 없으면 data=None)
