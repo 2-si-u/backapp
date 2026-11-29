@@ -56,10 +56,14 @@ async def google_login():
     summary="구글 로그인 콜백"
 )
 async def google_login_callback(
-    code: str,
     response: Response,
+    code: str | None = None,
     auth_service: AuthService = Depends(get_auth_service)
 ):
+    # 사용자가 동의 화면에서 취소하면 code 없이 error만 전달됨 → 로그인 화면으로 복귀
+    if not code:
+        return _redirect_to_login()
+
     async with httpx.AsyncClient() as client:
         token_res = await client.post(
             GOOGLE_TOKEN_URL,
@@ -113,10 +117,12 @@ async def kakao_login():
 
 @router.get("/kakao/callback", summary="카카오 로그인 콜백")
 async def kakao_login_callback(
-    code: str,
     response: Response,
+    code: str | None = None,
     auth_service: AuthService = Depends(get_auth_service)
 ):
+    if not code:
+        return _redirect_to_login()
 
     async with httpx.AsyncClient() as client:
         token_res = await client.post(
@@ -174,10 +180,12 @@ async def naver_login():
 
 @router.get("/naver/callback", summary="네이버 로그인 콜백")
 async def naver_login_callback(
-    code: str,
     response: Response,
+    code: str | None = None,
     auth_service: AuthService = Depends(get_auth_service)
 ):
+    if not code:
+        return _redirect_to_login()
 
     async with httpx.AsyncClient() as client:
         token_res = await client.post(
@@ -318,6 +326,11 @@ async def social_join(
         success=True,
         message="회원가입 성공"
     )
+
+
+def _redirect_to_login():
+    # 소셜 로그인 취소/실패 시 프론트 로그인 화면으로 이동
+    return RedirectResponse(url=f"{FRONTEND_URL}/login")
 
 
 async def _handle_social_login(user_params: dict, auth_service: AuthService):
