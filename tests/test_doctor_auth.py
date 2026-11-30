@@ -3,6 +3,7 @@ import json
 import asyncio
 import httpx
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import AsyncMock, patch
@@ -106,6 +107,33 @@ class DoctorAuthTests(unittest.TestCase):
         self.assertEqual(session.json()["data"]["id"], 7)
         self.assertEqual(session.json()["data"]["verification_status"], "APPROVED")
         self.assertEqual(session.headers["cache-control"], "no-store")
+
+    def test_session_returns_account_dates_and_provider_without_social_identifier(self):
+        self.doctor.doctor_provider = "GOOGLE"
+        self.doctor.doctor_provider_id = "private-social-identifier"
+        self.doctor.doctor_email = "profile@example.invalid"
+        self.doctor.doctor_created_at = datetime(2026, 11, 29, 15, tzinfo=timezone.utc)
+        self.doctor.doctor_reviewed_at = datetime(2026, 11, 30, 1, tzinfo=timezone.utc)
+        self.repo.find_by_provider.return_value = self.doctor
+        state, _ = self.start()
+        self.callback(state)
+        response = self.client.get(AUTH_PATH + "/session")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["data"]
+        self.assertEqual(data["doctor_provider"], "GOOGLE")
+        self.assertEqual(data["doctor_email"], "profile@example.invalid")
+        self.assertEqual(data["doctor_created_at"], "2026-11-29T15:00:00+00:00")
+        self.assertEqual(data["doctor_reviewed_at"], "2026-11-30T01:00:00+00:00")
+        self.assertNotIn("doctor_provider_id", data)
+
+    def test_session_does_not_invent_missing_profile_dates(self):
+        self.repo.find_by_provider.return_value = self.doctor
+        state, _ = self.start()
+        self.callback(state)
+        data = self.client.get(AUTH_PATH + "/session").json()["data"]
+        self.assertIsNone(data["doctor_created_at"])
+        self.assertIsNone(data["doctor_reviewed_at"])
+        self.assertIsNone(data["doctor_provider"])
 
     def test_pending_doctor_redirects_verification_and_status_is_read_again(self):
         self.repo.find_by_provider.return_value = self.doctor

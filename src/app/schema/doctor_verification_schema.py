@@ -8,7 +8,7 @@ class DoctorApplicationDTO(BaseModel):
     doctor_name: str = Field(min_length=1, max_length=40)
     doctor_email: str = Field(min_length=3, max_length=255)
     doctor_phone: str = Field(min_length=9, max_length=20)
-    hospital_id: int = Field(gt=0)
+    hospital_directory_id: int = Field(gt=0)
     doctor_license_number: str = Field(min_length=1, max_length=100)
     confirmed_information: Literal[True]
     confirmed_evidence: Literal[True]

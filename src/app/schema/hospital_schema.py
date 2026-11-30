@@ -12,3 +12,14 @@ class HospitalVO(BaseModel):
     hospital_address: str
     hospital_phone: str
     hospital_night_service: bool
+
+
+class NestepHospitalVO(BaseModel):
+    # 공개하는 값은 기관 기본정보뿐입니다. 의사 식별자·이름·인원수는 포함하지 않습니다.
+    id: int
+    hospital_latitude: float
+    hospital_longitude: float
+    hospital_type: HospitalTypeEnum
+    hospital_name: str
+    hospital_address: str
+    hospital_phone: str | None = None
