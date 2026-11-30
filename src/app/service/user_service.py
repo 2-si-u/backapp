@@ -108,6 +108,8 @@ class UserService:
 
         return response_user
 
+    # async 
+
 
     # 회원 탈퇴
     async def withdraw(self, id: int):
