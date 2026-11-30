@@ -50,3 +50,19 @@ async def check_user(
         message="중복되지 않은 사용자",
     )
 
+@router.get(
+    "/check-nickname",
+    summary="닉네임 중복확인",
+    response_model=ApiResponseDTO
+)
+async def check_nickname(
+    user_nickname: str = Query(...),
+    user_service: UserService = Depends(get_user_service)
+):
+    result = await user_service.check_duplicate_nickname(user_nickname)
+    message = "사용 가능한 닉네임입니다." if result else "중복된 닉네임입니다."
+    return ApiResponseDTO(
+        success=True,
+        message=message,
+        data=result
+    )

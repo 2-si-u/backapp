@@ -61,6 +61,10 @@ class UserRepository:
         result = await self.db.execute(query)
         return result.scalar()
 
+    async def exists_user_by_nickname(self, user_nickname: str) -> bool:
+        query = select(exists().where(User.user_nickname == user_nickname))
+        result = await self.db.execute(query)
+        return result.scalar()
 
     async def exists_user_by_code(self, user_code: str) -> bool:
         query = select(exists().where(User.user_code == user_code))

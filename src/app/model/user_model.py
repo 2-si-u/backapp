@@ -24,7 +24,7 @@ class User(Base):
     user_provider: Mapped[str] = mapped_column(String(40), nullable=False)  # 소셜 로그인 제공자 (GOOGLE, NAVER, KAKAO)
     user_provider_id: Mapped[str] = mapped_column(String(255), nullable=False)  # 제공자 회원 ID
     user_email: Mapped[str] = mapped_column(String(255), nullable=False)  # 이메일
-    user_nickname: Mapped[str] = mapped_column(String(40), nullable=False)  # 닉네임
+    user_nickname: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)  # 닉네임
     user_phone: Mapped[str] = mapped_column(String(20), nullable=False)  # 전화번호
     user_birth: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)  # 생년월일
     user_status: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)  # 계정 상태 (True, False)

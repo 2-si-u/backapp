@@ -108,6 +108,10 @@ class UserService:
 
         return response_user
 
+    async def check_duplicate_nickname(self, user_nickname: str) -> bool:
+        result = await self.repo.exists_user_by_nickname(user_nickname)
+        return not result
+
 
     # 회원 탈퇴
     async def withdraw(self, id: int):
