@@ -59,8 +59,10 @@ async def check_nickname(
     user_nickname: str = Query(...),
     user_service: UserService = Depends(get_user_service)
 ):
-    await user_service.check_duplicate_nickname(user_nickname)
+    result = await user_service.check_duplicate_nickname(user_nickname)
+    message = "사용 가능한 닉네임입니다." if result else "중복된 닉네임입니다."
     return ApiResponseDTO(
         success=True,
-        message="사용 가능한 닉네임입니다."
+        message=message,
+        data=result
     )

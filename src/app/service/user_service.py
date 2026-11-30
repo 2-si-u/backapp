@@ -108,14 +108,9 @@ class UserService:
 
         return response_user
 
-    async def check_duplicate_nickname(self, user_nickname: str) -> None:
+    async def check_duplicate_nickname(self, user_nickname: str) -> bool:
         result = await self.repo.exists_user_by_nickname(user_nickname)
-
-        if result:
-            raise HTTPException(
-                status_code=409,
-                detail="이미 존재하는 닉네임입니다."
-            )
+        return not result
 
 
     # 회원 탈퇴
