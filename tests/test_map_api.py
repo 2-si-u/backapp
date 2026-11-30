@@ -62,6 +62,28 @@ class MapApiTests(unittest.TestCase):
         self.repo.get_hospitals.return_value = []
         self.assertEqual(self.client.get("/maps/hospitals").json()["data"], [])
 
+    def test_nestep_list_only_serializes_public_hospital_fields(self):
+        self.repo.get_nestep_hospitals = AsyncMock(return_value=[SimpleNamespace(
+            id=9, hospital_latitude=Decimal("37.5"), hospital_longitude=Decimal("127.03"),
+            hospital_type="의원", hospital_name="NESTEP 기관", hospital_address="공개 기관 주소",
+            hospital_phone=None, doctor_name="비공개 이름", doctor_phone="비공개 연락처",
+            doctor_license_number="비공개 면허번호", doctor_id=3, doctor_count=4,
+        )])
+        response = self.client.get("/maps/nestep-hospitals")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        row = response.json()["data"][0]
+        self.assertEqual(set(row), {"id", "hospital_latitude", "hospital_longitude", "hospital_type",
+            "hospital_name", "hospital_address", "hospital_phone"})
+        self.assertIsNone(row["hospital_phone"])
+        self.repo.get_nestep_hospitals.assert_awaited_once_with()
+
+    def test_nestep_without_matching_doctors_is_empty_success(self):
+        self.repo.get_nestep_hospitals = AsyncMock(return_value=[])
+        response = self.client.get("/maps/nestep-hospitals")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

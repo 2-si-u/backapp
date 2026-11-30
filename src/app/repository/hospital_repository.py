@@ -5,6 +5,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enum.hospital_enum import HospitalTypeEnum
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.hospital_model import Hospital
+from app.model.hospital_directory_model import HospitalDirectory
+from app.model.doctor_model import Doctor
+
+
+def nestep_hospitals_query():
+    approved_doctor = select(Doctor.id).where(
+        Doctor.hospital_directory_id == HospitalDirectory.id,
+        Doctor.doctor_status.is_(True), Doctor.doctor_deleted_at.is_(None),
+        Doctor.doctor_verification_status.is_(True), Doctor.doctor_review_status == "APPROVED",
+    ).exists()
+    # EXISTS이므로 같은 기관에 가입 의사가 여러 명이어도 기관은 한 번만 반환합니다.
+    return select(HospitalDirectory).where(
+        approved_doctor, HospitalDirectory.is_active.is_(True), HospitalDirectory.department_code == "10",
+        HospitalDirectory.hospital_latitude.between(32, 39),
+        HospitalDirectory.hospital_longitude.between(124, 132),
+    ).order_by(HospitalDirectory.hospital_name, HospitalDirectory.id)
 
 
 class HospitalRepository:
@@ -19,6 +35,10 @@ class HospitalRepository:
 
         result = await self.db.execute(statement)
         return list(result.scalars().all())
+
+    async def get_nestep_hospitals(self) -> list[HospitalDirectory]:
+        result = await self.db.scalars(nestep_hospitals_query())
+        return list(result.all())
 
 
 def get_hospital_repository(db: AsyncSession = Depends(get_postgresql_db)):
