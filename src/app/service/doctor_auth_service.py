@@ -171,6 +171,7 @@ class DoctorAuthService:
             doctor_created_at=created.isoformat() if created else None,
             doctor_reviewed_at=reviewed.isoformat() if reviewed else None,
             hospital_id=getattr(doctor, "hospital_id", None),
+            hospital_directory_id=getattr(doctor, "hospital_directory_id", None),
             doctor_rejection_reason=getattr(doctor, "doctor_rejection_reason", None),
             doctor_submitted_at=submitted.isoformat() if submitted else None)
 

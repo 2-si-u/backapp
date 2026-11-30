@@ -30,7 +30,7 @@ def image_bytes():
 
 def application():
     return dict(doctor_name="테스트 의사", doctor_email="test@example.invalid", doctor_phone="010-0000-0000",
-        hospital_id=1, doctor_license_number="TEST-ONLY", confirmed_information=True, confirmed_evidence=True)
+        hospital_directory_id=1, doctor_license_number="TEST-ONLY", confirmed_information=True, confirmed_evidence=True)
 
 
 class FakeDB:
@@ -39,7 +39,7 @@ class FakeDB:
         self.rollback = AsyncMock()
         self.commit = AsyncMock()
     async def get(self, model, key, **kwargs):
-        return SimpleNamespace(id=1, hospital_name="검사용 병원") if key == 1 else None
+        return SimpleNamespace(id=1, hospital_name="검사용 병원", is_active=True) if key == 1 else None
     def add(self, row):
         self.added.append(row)
     async def flush(self):

@@ -30,6 +30,7 @@ class Doctor(Base):
     # 기존 로그인 DTO와의 호환성을 위해 bool을 유지하고 검토 상태를 함께 갱신합니다.
     doctor_review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", server_default="PENDING")
     hospital_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("hospitals.id"))
+    hospital_directory_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("hospital_directory.id"), index=True)
     doctor_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     doctor_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     doctor_rejection_reason: Mapped[str | None] = mapped_column(Text)

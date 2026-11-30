@@ -5,7 +5,7 @@ from sqlalchemy.orm import load_only
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 from app.model.doctor_model import Doctor
-from app.model.hospital_model import Hospital
+from app.model.hospital_directory_model import HospitalDirectory
 from app.model.doctor_verification_review_model import DoctorVerificationReview
 
 logger = logging.getLogger(__name__)
@@ -16,8 +16,9 @@ class DoctorVerificationService:
         self.db, self.storage = db, storage
 
     async def submit(self, identity, application, file, existing_id=None):
-        hospital = await self.db.get(Hospital, application.hospital_id, options=[load_only(Hospital.id, Hospital.hospital_name)])
-        if hospital is None:
+        hospital = await self.db.get(HospitalDirectory, application.hospital_directory_id,
+            options=[load_only(HospitalDirectory.id, HospitalDirectory.hospital_name, HospitalDirectory.is_active)])
+        if hospital is None or not hospital.is_active:
             raise HTTPException(422, "등록된 병원을 선택해 주세요.")
         if identity.doctor_email and application.doctor_email.casefold() != identity.doctor_email.casefold():
             raise HTTPException(422, "소셜 인증 이메일과 입력 이메일이 다릅니다.")
@@ -36,7 +37,7 @@ class DoctorVerificationService:
             doctor.doctor_name = application.doctor_name
             doctor.doctor_email = application.doctor_email
             doctor.doctor_phone = application.doctor_phone
-            doctor.hospital_id = hospital.id
+            doctor.hospital_directory_id = hospital.id
             doctor.doctor_hospital = hospital.hospital_name
             doctor.doctor_license_number = application.doctor_license_number
             doctor.doctor_verification_file_key = key
