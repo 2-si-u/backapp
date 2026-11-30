@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
 from app.enum.pregnancy_enum import PregnancyStatus
-from app.schema.fetus_schema import FetusCreateDTO, FetusVO
+from app.schema.fetus_schema import FetusCreateDTO, FetusUpdateDTO, FetusVO
+from app.schema.pregnancy_end_request_schema import PregnancyEndRequestVO
 
 # VO (ERD 테이블: pregnancies / 임신 정보)
 class PregnancyVO(BaseModel):
@@ -9,6 +10,9 @@ class PregnancyVO(BaseModel):
 
     pregnancy_previous_birth: int = 0
     pregnancy_gestational_weeks: int | None = None
+    pregnancy_gestational_days: int | None = None
+    pregnancy_created_at: datetime
+    pregnancy_weeks_updated_at: datetime | None = None
     pregnancy_gestational_reference: datetime
     pregnancy_due_date: datetime | None = None
     pregnancy_status: PregnancyStatus
@@ -20,7 +24,8 @@ class PregnancyVO(BaseModel):
 
 class PregnancyCreateDTO(BaseModel):
     pregnancy_previous_birth: int = Field(default=0, ge=0)  # 이전 출산 횟수 (0 이상)
-    pregnancy_gestational_weeks: int | None = Field(default=None, ge=1, le=42)  # 등록 당시 임신 주수 (1~42, 미입력 가능)
+    pregnancy_gestational_weeks: int | None = Field(default=None, ge=0, le=42)  # 화면에서 입력한 임신 주수 (0~42, 미입력 가능)
+    pregnancy_gestational_days: int | None = Field(default=None, ge=0, le=6)  # 화면에서 입력한 임신 일수 (0~6, 미입력 가능)
     pregnancy_gestational_reference: datetime  # 임신 주수 기준일 (마지막 생리 시작일, 필수)
     pregnancy_due_date: datetime | None = None
     pregnancy_premature_birth: int = Field(default=0, ge=0)
@@ -28,18 +33,36 @@ class PregnancyCreateDTO(BaseModel):
 
     fetuses: list[FetusCreateDTO] = Field(min_length=1)  # 태아 최소 1명 (쌍둥이 등 여러 명 가능)
 
+    @model_validator(mode="after")
+    def check_days_with_weeks(self):
+        # 일수만 입력하고 주수를 비워 둘 수 없습니다.
+        if self.pregnancy_gestational_days is not None and self.pregnancy_gestational_weeks is None:
+            raise ValueError("임신 일수를 입력할 때는 임신 주수도 입력해 주세요.")
+        return self
+
 
 class PregnancyUpdateDTO(BaseModel):
     pregnancy_previous_birth: int = 0
-    pregnancy_gestational_weeks: int | None = Field(default=None, ge=1, le=42)
+    pregnancy_gestational_weeks: int | None = Field(default=None, ge=0, le=42)  # 화면에서 입력한 임신 주수
+    pregnancy_gestational_days: int | None = Field(default=None, ge=0, le=6)  # 화면에서 입력한 임신 일수
     pregnancy_gestational_reference: datetime
     pregnancy_due_date: datetime | None = None
-    pregnancy_status: PregnancyStatus
+    # pregnancy_status는 산모가 입력하지 않습니다. 임신 종료 신청이 의사에게 수락될 때 변경됩니다.
     pregnancy_premature_birth: int = Field(default=0, ge=0)
     pregnancy_miscarriage: int = Field(default=0, ge=0)
-    
-    fetuses: list[FetusCreateDTO] = Field(min_length=1)
+
+    fetuses: list[FetusUpdateDTO] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_days_with_weeks(self):
+        # 일수만 입력하고 주수를 비워 둘 수 없습니다.
+        if self.pregnancy_gestational_days is not None and self.pregnancy_gestational_weeks is None:
+            raise ValueError("임신 일수를 입력할 때는 임신 주수도 입력해 주세요.")
+        return self
 
 class PregnancyCreateResponseDTO(BaseModel):
     pregnancy: PregnancyVO
     fetuses: list[FetusVO]
+
+class PregnancyUpdateResponseDTO(PregnancyCreateResponseDTO):
+    end_requests: list[PregnancyEndRequestVO]  # 이번 수정으로 생성된 임신 종료 신청

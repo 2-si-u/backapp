@@ -54,6 +54,13 @@ class DoctorPatientTests(unittest.IsolatedAsyncioTestCase):
         pregnancy = SimpleNamespace(pregnancy_due_date=None, pregnancy_gestational_reference=now - timedelta(days=148), pregnancy_gestational_weeks=20)
         self.assertEqual(gestational_days(pregnancy, now), 148)
 
+    def test_entered_weeks_grow_from_entry_date_without_double_counting(self):
+        now = datetime(2026, 11, 29, 12, tzinfo=timezone(timedelta(hours=9)))
+        pregnancy = SimpleNamespace(pregnancy_due_date=None, pregnancy_gestational_reference=datetime(2026, 5, 14, tzinfo=timezone.utc),
+            pregnancy_gestational_weeks=20, pregnancy_gestational_days=2, pregnancy_weeks_updated_at=None,
+            pregnancy_created_at=datetime(2026, 11, 19, 3, tzinfo=timezone(timedelta(hours=9))))
+        self.assertEqual(gestational_days(pregnancy, now), 152)
+
     def test_ended_pregnancy_is_not_active(self):
         self.assertFalse(pregnancy_active(SimpleNamespace(pregnancy_status="BIRTH", pregnancy_ended_on=None)))
         self.assertFalse(pregnancy_active(SimpleNamespace(pregnancy_status="PREBIRTH", pregnancy_ended_on=datetime.now(timezone.utc))))

@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from pydantic import BaseModel
 from app.schema.fetus_schema import FetusVO
+from app.schema.pregnancy_end_request_schema import PregnancyEndRequestVO
 
 
 class PregnancyHomeCounts(BaseModel):
@@ -27,5 +28,6 @@ class PregnancyHomeResponse(BaseModel):
     gestational_days: int
     due_date: date
     fetuses: list[FetusVO]
+    end_requests: list[PregnancyEndRequestVO] = []  # 검토중인 임신 종료 신청
     counts: PregnancyHomeCounts
     upcoming_schedules: list[PregnancyHomeSchedule]

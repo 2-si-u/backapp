@@ -2,7 +2,9 @@ from datetime import datetime, time, timedelta, timezone
 from fastapi import Depends, HTTPException
 from app.repository.pregnancy_home_repository import PregnancyHomeRepository, get_pregnancy_home_repository
 from app.schema.fetus_schema import FetusVO
+from app.schema.pregnancy_end_request_schema import PregnancyEndRequestVO
 from app.schema.pregnancy_home_schema import PregnancyHomeResponse
+from app.util.gestation_util import effective_reference
 
 KST = timezone(timedelta(hours=9))
 
@@ -27,14 +29,16 @@ class PregnancyHomeService:
             # 없는 임신과 타인 임신을 구별해 노출하지 않습니다.
             raise HTTPException(404, "임신 정보를 찾을 수 없습니다.")
         now = now or datetime.now(KST)
-        reference = korean_date(pregnancy.pregnancy_gestational_reference)
-        # 등록 시 입력한 주수는 스냅샷입니다. 현재 주수는 마지막 생리 시작일로 계산합니다.
         as_of = korean_date(now)
         if pregnancy.pregnancy_status != "PREBIRTH" and pregnancy.pregnancy_ended_on:
             as_of = min(as_of, korean_date(pregnancy.pregnancy_ended_on))
+        # 산모가 입력(또는 서버가 자동 계산해 저장)한 주수·일수가 기준입니다. 입력한 날부터 매일 늘어나도록
+        # "임신 0일째 날짜(실질 기준일)"를 구해, 현재 주수·출산 예정일·일정의 주차를 모두 이 날짜로 계산합니다.
+        reference = effective_reference(pregnancy)
         elapsed_days = max(0, (as_of - reference).days)
         start, end = month_bounds(now)
         fetuses = await self.repo.find_fetuses(pregnancy_id)
+        end_requests = await self.repo.find_considering_end_requests(pregnancy_id)
         counts = await self.repo.counts(pregnancy_id, start, end)
         upcoming = await self.repo.upcoming(pregnancy_id, now) if pregnancy.pregnancy_status == "PREBIRTH" else []
         return PregnancyHomeResponse(
@@ -42,6 +46,7 @@ class PregnancyHomeService:
             as_of_date=as_of, gestational_weeks=elapsed_days // 7, gestational_days=elapsed_days % 7,
             due_date=korean_date(pregnancy.pregnancy_due_date) if pregnancy.pregnancy_due_date else reference + timedelta(days=280),
             fetuses=[FetusVO.model_validate(f, from_attributes=True) for f in fetuses],
+            end_requests=[PregnancyEndRequestVO.model_validate(r, from_attributes=True) for r in end_requests],
             counts=counts,
             upcoming_schedules=[dict(row, gestational_weeks=max(0, (korean_date(row["scheduled_at"]) - reference).days // 7)) for row in upcoming],
         )

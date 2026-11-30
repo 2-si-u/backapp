@@ -14,7 +14,9 @@ from app.service.pregnancy_home_service import PregnancyHomeService, get_pregnan
 def pregnancy(**changes):
     return SimpleNamespace(**(dict(id=11, user_id=7, pregnancy_status="PREBIRTH",
         pregnancy_gestational_reference=datetime(2026, 5, 13, 15, tzinfo=timezone.utc),
-        pregnancy_gestational_weeks=10, pregnancy_due_date=None, pregnancy_ended_on=None) | changes))
+        pregnancy_gestational_weeks=None, pregnancy_gestational_days=None,
+        pregnancy_created_at=datetime(2026, 6, 1, tzinfo=timezone.utc), pregnancy_weeks_updated_at=None,
+        pregnancy_due_date=None, pregnancy_ended_on=None) | changes))
 
 
 class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -37,7 +39,7 @@ class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
         self.repo.counts.assert_not_awaited()
         self.repo.upcoming.assert_not_awaited()
 
-    async def test_current_week_uses_korean_lmp_date_not_registered_week(self):
+    async def test_without_saved_weeks_current_week_uses_korean_lmp_date(self):
         data = await self.service.get_home(7, 11, now=self.now)
         self.assertEqual((data.gestational_weeks, data.gestational_days), (28, 3))
         self.assertEqual(str(data.due_date), "2027-02-18")
@@ -63,6 +65,36 @@ class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
         self.repo.find_owned_pregnancy.return_value.pregnancy_gestational_reference = self.now + timedelta(days=2)
         data = await self.service.get_home(7, 11, now=self.now)
         self.assertEqual((data.gestational_weeks, data.gestational_days), (0, 0))
+
+    async def test_entered_weeks_are_shown_and_grow_from_entry_date(self):
+        # 2026-11-19에 20주 2일로 입력 -> 10일 뒤인 2026-11-29에는 21주 5일
+        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=20, pregnancy_gestational_days=2,
+            pregnancy_created_at=datetime(2026, 11, 19, 3, tzinfo=KST))
+        data = await self.service.get_home(7, 11, now=self.now)
+        self.assertEqual((data.gestational_weeks, data.gestational_days), (21, 5))
+
+    async def test_weeks_updated_at_is_the_entry_date_when_present(self):
+        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=30, pregnancy_gestational_days=0,
+            pregnancy_created_at=datetime(2026, 6, 1, tzinfo=KST), pregnancy_weeks_updated_at=datetime(2026, 11, 29, 9, tzinfo=KST))
+        data = await self.service.get_home(7, 11, now=self.now)
+        self.assertEqual((data.gestational_weeks, data.gestational_days), (30, 0))
+
+    async def test_entered_weeks_stop_growing_when_pregnancy_ended(self):
+        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_status="BIRTH", pregnancy_gestational_weeks=20,
+            pregnancy_gestational_days=0, pregnancy_created_at=datetime(2026, 11, 1, tzinfo=KST),
+            pregnancy_ended_on=datetime(2026, 11, 8, tzinfo=KST))
+        data = await self.service.get_home(7, 11, now=self.now)
+        self.assertEqual((data.gestational_weeks, data.gestational_days), (21, 0))
+
+    async def test_entered_weeks_move_due_date_and_schedule_weeks(self):
+        # entered 20w2d on 2026-11-19 -> day 0 is 2026-06-30, due date is day 280
+        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=20, pregnancy_gestational_days=2,
+            pregnancy_created_at=datetime(2026, 11, 19, 3, tzinfo=KST))
+        self.repo.upcoming.return_value = [dict(id=8, source="reservation", title="checkup",
+            scheduled_at=self.now + timedelta(days=7), place=None)]
+        data = await self.service.get_home(7, 11, now=self.now)
+        self.assertEqual(str(data.due_date), "2027-04-06")
+        self.assertEqual(data.upcoming_schedules[0].gestational_weeks, 22)
 
     async def test_schedule_week_uses_appointment_date(self):
         self.repo.upcoming.return_value = [dict(id=8, source="reservation", title="검진",
