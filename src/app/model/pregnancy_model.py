@@ -22,7 +22,10 @@ class Pregnancy(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)  # 기본키 (PK)
     pregnancy_previous_birth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 이전 출산 횟수
-    pregnancy_gestational_weeks: Mapped[int | None] = mapped_column(SmallInteger)  # 등록 당시 임신 주수 (미입력 시 NULL)
+    pregnancy_gestational_weeks: Mapped[int | None] = mapped_column(SmallInteger)  # 등록 당시 임신 주수 (미입력 시 자동 계산)
+    pregnancy_gestational_days: Mapped[int | None] = mapped_column(SmallInteger)  # 등록 당시 임신 일수 (미입력 시 자동 계산)
+    pregnancy_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(KST))  # 임신 정보 생성 일시
+    pregnancy_weeks_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 임신 주수(일수) 수정 일시 - 주수·일수가 바뀔 때만 저장 시 직접 기록 (미수정 시 NULL)
     pregnancy_gestational_reference: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)  # 임신 주수 기준일 (마지막 생리 시작일)
     pregnancy_due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 출산 예정일
     pregnancy_status: Mapped[str] = mapped_column(String(40), nullable=False, default="PREBIRTH")  # 임신 상태 (BIRTH, PREBIRTH)

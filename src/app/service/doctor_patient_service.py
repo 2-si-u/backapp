@@ -7,6 +7,7 @@ from app.model.pregnancy_model import Pregnancy
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.model.user_model import User
 from app.model.fetus_model import Fetus
+from app.util.gestation_util import effective_reference
 
 KST = timezone(timedelta(hours=9))
 
@@ -19,10 +20,9 @@ def gestational_days(pregnancy, now=None):
     now = now or datetime.now(KST)
     if pregnancy.pregnancy_due_date:
         return max(0, 280 - (pregnancy.pregnancy_due_date.astimezone(KST).date() - now.astimezone(KST).date()).days)
-    # 기준일은 마지막 생리 시작일이므로 기준일부터의 경과일이 곧 임신 일수입니다.
-    # 등록 당시 주수(pregnancy_gestational_weeks)는 기록용이며, 더하면 이중 계산됩니다.
-    reference = pregnancy.pregnancy_gestational_reference
-    return max(0, (now.astimezone(KST).date() - reference.astimezone(KST).date()).days)
+    # 산모가 입력한 주수·일수가 있으면 그 값이 입력한 날부터 늘어난 일수이고, 없으면 마지막 생리 시작일부터의 경과일입니다.
+    # 산모 홈과 같은 실질 기준일(임신 0일째)로 계산하므로 입력값을 이중으로 더하지 않습니다.
+    return max(0, (now.astimezone(KST).date() - effective_reference(pregnancy)).days)
 
 
 class DoctorPatientService:

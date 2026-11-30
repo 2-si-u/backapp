@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.pregnancy_model import Pregnancy
 from app.model.fetus_model import Fetus
+from app.model.pregnancy_end_request_model import PregnancyEndRequest
 from app.model.pregnancy_record_model import PregnancyRecord
 from app.model.prenatal_record_model import PrenatalRecord
 from app.model.calender_model import Calender
@@ -35,6 +36,15 @@ class PregnancyHomeRepository:
         return await self.db.scalar(select(Pregnancy).where(
             Pregnancy.id == pregnancy_id, Pregnancy.user_id == user_id,
         ))
+
+    async def find_considering_end_requests(self, pregnancy_id: int):
+        # 검토중(CONSIDERING)인 종료 신청만 조회합니다. 태아가 이 임신에 속한 것만 대상입니다.
+        result = await self.db.scalars(
+            select(PregnancyEndRequest).join(Fetus, PregnancyEndRequest.fetus_id == Fetus.id)
+            .where(Fetus.pregnancy_id == pregnancy_id, PregnancyEndRequest.preg_end_request_status == "CONSIDERING")
+            .order_by(PregnancyEndRequest.id)
+        )
+        return list(result.all())
 
     async def find_fetuses(self, pregnancy_id: int):
         result = await self.db.scalars(select(Fetus).where(Fetus.pregnancy_id == pregnancy_id).order_by(Fetus.id))

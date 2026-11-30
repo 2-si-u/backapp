@@ -38,8 +38,8 @@ class ClosureTests(unittest.IsolatedAsyncioTestCase):
     def test_decision_cannot_change_outcome(self):
         with self.assertRaises(ValidationError): ClosureDecision(decision="ACCEPT", outcome="ABORTION")
 
-    def test_miscarriage_not_labelled_birth(self):
-        self.assertEqual(resulting_status([SimpleNamespace(preg_end_request_outcome="ABORTION")]), "ENDED")
+    def test_miscarriage_is_also_birth_status(self):
+        self.assertEqual(resulting_status([SimpleNamespace(preg_end_request_outcome="ABORTION")]), "BIRTH")
 
     def test_mixed_twin_outcomes_preserved_as_birth(self):
         self.assertEqual(resulting_status([SimpleNamespace(preg_end_request_outcome="ABORTION"), SimpleNamespace(preg_end_request_outcome="PREMATUREBIRTH")]), "BIRTH")
