@@ -20,6 +20,7 @@ class DoctorRepository:
             Doctor.doctor_verification_status,
             Doctor.doctor_review_status, Doctor.doctor_license_number, Doctor.doctor_email,
             Doctor.hospital_id, Doctor.doctor_rejection_reason, Doctor.doctor_submitted_at,
+            Doctor.hospital_directory_id, Doctor.doctor_created_at, Doctor.doctor_reviewed_at,
         ))
 
     async def find_by_provider(self, provider: str, provider_id: str) -> Doctor | None:

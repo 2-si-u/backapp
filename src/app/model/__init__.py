@@ -21,6 +21,7 @@ from .pregnancy_care_link_model import PregnancyCareLink
 from .doctor_model import Doctor
 from .doctor_verification_review_model import DoctorVerificationReview
 from .hospital_model import Hospital
+from .hospital_directory_model import HospitalDirectory
 from .reservation_model import Reservation
 from .order_model import Order
 from .product_model import Product

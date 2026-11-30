@@ -1,12 +1,20 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.enum.hospital_enum import HospitalTypeEnum
 from app.schema.common_schema import ApiResponseDTO
-from app.schema.hospital_schema import HospitalVO
+from app.schema.hospital_schema import HospitalVO, NestepHospitalVO
 from app.service.hospital_service import HospitalService, get_hospital_service
 
 
 router = APIRouter()
+
+
+@router.get("/nestep-hospitals", response_model=ApiResponseDTO[list[NestepHospitalVO]],
+    summary="승인된 활성 의료진이 소속된 NESTEP 병원 조회")
+async def get_nestep_hospitals(response: Response, service: HospitalService = Depends(get_hospital_service)):
+    response.headers["Cache-Control"] = "no-store"
+    rows = await service.get_nestep_hospitals()
+    return ApiResponseDTO(success=True, message="NESTEP 의료진 소속 병원 목록", data=rows)
 
 
 @router.get(

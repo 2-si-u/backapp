@@ -1,0 +1,36 @@
+의료진 가입 시 소속 병원 선택용 목록
+
+원본: 건강보험심사평가원, 전국 병의원 및 약국 현황 2026.9.
+https://opendata.hira.or.kr/op/opc/selectOpenData.do?sno=11925
+https://www.data.go.kr/data/15051059/fileData.do
+이용: 공공누리 제1유형(출처표시)
+원본 기준일: 2026-09-30 / 정리일: 2026-11-30
+
+선정: 산부인과 코드 10, 해당 과 전문의 신고 1명 이상.
+종별: 상급종합병원·종합병원·병원·의원. 총 2,500곳.
+산전검진 제공 여부는 미확인(UNCONFIRMED). 분만 가능 여부를 뜻하지 않음.
+전화번호 누락 10곳은 NULL, 원본 좌표(X/Y)는 경도/위도로 저장.
+
+적용 명령: python scripts/migrate_hospital_directory.py
+DB URL은 프로젝트 .env의 POSTGRESQL_DATABASE_URL을 사용.
+테이블·의료진 FK 추가와 목록 삽입은 한 트랜잭션으로 실행.
+원본 기관 ID를 기준으로 upsert하므로 재실행해도 내부 PK를 바꾸지 않음.
+수동 비활성 기관을 재활성화하거나 기존 기관을 삭제하지 않음.
+
+ERD 변경
+- hospital_directory: 병원 선택용 기관 기본정보·출처·활성 상태.
+- doctors.hospital_directory_id: hospital_directory.id를 참조하는 nullable FK.
+- 기존 doctors.hospital_id와 분만가능 hospitals는 보존.
+- 기존 의료진은 병원명·주소가 유일하게 일치하는 경우만 새 FK에 연결.
+  불일치한 의료진의 승인 상태와 과거 진료 기록은 그대로 유지.
+
+API
+- GET /doctors/auth/hospitals?query=병원명 또는 주소
+  신규 가입 OAuth 임시 세션 또는 반려된 본인 세션이 필요.
+  빈 검색어는 [], 활성 기관만 조회, 최대 30개 반환.
+- POST /doctors/auth/apply: hospital_directory_id 필수. 기존 hospital_id는 받지 않음.
+  표시 기관명은 제출 문자열을 신뢰하지 않고 선택된 DB 기관에서 읽음.
+- /session과 /application.profile에 hospital_directory_id를 반환.
+
+기존 지도 API와 유저 마이페이지는 변경하지 않음.
+지도에 NESTEP 가입 의료진 보유 병원을 표시하는 기능은 별도 단계.

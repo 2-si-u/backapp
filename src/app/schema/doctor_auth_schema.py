@@ -21,5 +21,9 @@ class DoctorSessionDTO(BaseModel):
     doctor_license_number: str | None = None
     doctor_email: str | None = None
     hospital_id: int | None = None
+    hospital_directory_id: int | None = None
+    doctor_provider: str | None = None
+    doctor_created_at: str | None = None
+    doctor_reviewed_at: str | None = None
     doctor_rejection_reason: str | None = None
     doctor_submitted_at: str | None = None
