@@ -159,12 +159,17 @@ class DoctorAuthService:
         self.ensure_active(doctor)
         status = self.review_status(doctor)
         submitted = getattr(doctor, "doctor_submitted_at", None)
+        created = getattr(doctor, "doctor_created_at", None)
+        reviewed = getattr(doctor, "doctor_reviewed_at", None)
         return DoctorSessionDTO(id=doctor.id, doctor_name=doctor.doctor_name,
             doctor_phone=doctor.doctor_phone, doctor_profession=doctor.doctor_profession,
             doctor_hospital=doctor.doctor_hospital, doctor_verification_status=status == "APPROVED",
             verification_status=status,
             doctor_license_number=getattr(doctor, "doctor_license_number", None),
             doctor_email=getattr(doctor, "doctor_email", None),
+            doctor_provider=getattr(doctor, "doctor_provider", None),
+            doctor_created_at=created.isoformat() if created else None,
+            doctor_reviewed_at=reviewed.isoformat() if reviewed else None,
             hospital_id=getattr(doctor, "hospital_id", None),
             doctor_rejection_reason=getattr(doctor, "doctor_rejection_reason", None),
             doctor_submitted_at=submitted.isoformat() if submitted else None)
