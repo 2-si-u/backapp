@@ -44,6 +44,25 @@ class DoctorPatientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.status_code, 409)
         db.commit.assert_not_awaited()
 
+    async def test_decisions_update_connection_and_approval_time(self):
+        for decision in ("APPROVED", "REJECTED"):
+            with self.subTest(decision=decision):
+                link = SimpleNamespace(id=8, pregnancy_id=2, preg_care_link_request_status="PENDING")
+                pregnancy = SimpleNamespace(user_id=3, pregnancy_status="PREBIRTH", pregnancy_ended_on=None)
+                db = SimpleNamespace(
+                    execute=AsyncMock(side_effect=[
+                        SimpleNamespace(scalar_one_or_none=lambda: link),
+                        SimpleNamespace(scalar_one=lambda: pregnancy),
+                    ]),
+                    get=AsyncMock(return_value=SimpleNamespace(user_status=True, user_deleted_at=None)),
+                    commit=AsyncMock(),
+                )
+                result = await DoctorPatientService(db).decide(1, 8, decision)
+                self.assertEqual(result, {"id": 8, "status": decision})
+                self.assertEqual(link.preg_care_link_status, decision == "APPROVED")
+                self.assertEqual(link.preg_care_link_approved_at is not None, decision == "APPROVED")
+                db.commit.assert_awaited_once()
+
     def test_gestational_age_uses_korean_calendar_day(self):
         now = datetime(2026, 11, 28, 0, 30, tzinfo=timezone(timedelta(hours=9)))
         pregnancy = SimpleNamespace(pregnancy_due_date=now + timedelta(days=80))
