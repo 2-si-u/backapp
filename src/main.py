@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from sqlalchemy import text
+from app.infrastructure.hospital_csv_data import seed_hospitals_if_empty
 from app.security.cors import setup_cors
 from app.security.security_headers import set_up_security
 from contextlib import asynccontextmanager
@@ -18,7 +20,12 @@ from app.api.clinical_record_access_api import doctor_router as access_doctor_ro
 async def lifespan(app: FastAPI):
     # 비동기 연결
     async with engine.begin() as conn:
+        # CSV 수동 입력과 서버 동시 시작을 같은 잠금으로 직렬화합니다.
+        await conn.execute(text("SELECT pg_advisory_xact_lock(20261201,3)"))
         await conn.run_sync(Base.metadata.create_all)
+        seeded = await seed_hospitals_if_empty(conn)
+        if seeded:
+            print(f"병원 초기 데이터 입력 완료: {seeded:,}행")
         print("PostgreSQL 연결 성공!")
 
     async with start_redis_client(app):
