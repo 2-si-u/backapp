@@ -64,14 +64,31 @@ class RecordAccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("users.user_name =", str(count))
         self.assertNotIn("clinical_record_access", str(count))
 
-    async def test_detail_requires_grant_before_record_lookup(self):
+    async def test_detail_checks_active_pregnancy_before_record_lookup(self):
         db=SimpleNamespace(scalar=AsyncMock())
         service=ClinicalRecordAccessService(db);service._require_access=AsyncMock(side_effect=HTTPException(404))
         with self.assertRaises(HTTPException): await service.detail(1,2,3)
         db.scalar.assert_not_called()
 
-    async def test_records_require_grant_before_counting(self):
+    async def test_records_checks_active_pregnancy_before_counting(self):
         db=SimpleNamespace(scalar=AsyncMock())
         service=ClinicalRecordAccessService(db);service._require_access=AsyncMock(side_effect=HTTPException(404))
         with self.assertRaises(HTTPException): await service.records(1,2,1,20)
         db.scalar.assert_not_called()
+
+    async def test_read_access_checks_active_mother_without_grants_or_care_links(self):
+        pregnancy = SimpleNamespace(id=2)
+        db = SimpleNamespace(scalar=AsyncMock(return_value=pregnancy))
+        result = await ClinicalRecordAccessService(db)._require_access(1, 2)
+        self.assertIs(result, pregnancy)
+        sql = str(db.scalar.call_args.args[0])
+        self.assertNotIn("clinical_record_access", sql)
+        self.assertNotIn("pregnancy_care_links", sql)
+        self.assertIn("users.user_status IS true", sql)
+        self.assertIn("users.user_deleted_at IS NULL", sql)
+
+    async def test_unavailable_pregnancy_cannot_be_read(self):
+        db = SimpleNamespace(scalar=AsyncMock(return_value=None))
+        with self.assertRaises(HTTPException) as raised:
+            await ClinicalRecordAccessService(db)._require_access(1, 2)
+        self.assertEqual(raised.exception.status_code, 404)
