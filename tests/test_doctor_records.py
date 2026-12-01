@@ -15,6 +15,19 @@ def payload(**changes):
 
 
 class DoctorRecordTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recent_records_are_personal_managed_and_ordered(self):
+        row = SimpleNamespace(id=9, pregnancy_id=2, pren_record_title="검진",
+            pren_record_visited_at=datetime.now(timezone.utc), user_name="시연산모")
+        db = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [row])))
+        result = await DoctorRecordService(db).recent_records(32)
+        self.assertEqual(result["limit"], 5)
+        self.assertEqual(result["items"][0]["mother_name"], "시연산모")
+        query = str(db.execute.call_args.args[0])
+        self.assertIn("prenatal_records.doctor_id =", query)
+        self.assertIn("pregnancy_care_links.preg_care_link_status IS true", query)
+        self.assertIn("users.user_deleted_at IS NULL", query)
+        self.assertIn("pren_record_visited_at DESC", query)
+
     def test_target_and_unknown_features_are_rejected(self):
         for key in ("risk_level", "preterm", "birth_weight", "unknown"):
             with self.assertRaises(ValidationError):

@@ -36,6 +36,26 @@ class DoctorRecordService:
     def __init__(self, db):
         self.db = db
 
+    async def recent_records(self, doctor_id):
+        managed = select(Link.id).where(
+            Link.doctor_id == doctor_id, Link.pregnancy_id == Pregnancy.id,
+            Link.preg_care_link_status.is_(True), Link.preg_care_link_request_status == "APPROVED",
+            Link.preg_care_link_revoked_at.is_(None),
+        ).exists()
+        rows = (await self.db.execute(
+            select(PrenatalRecord.id, PrenatalRecord.pregnancy_id, PrenatalRecord.pren_record_title,
+                PrenatalRecord.pren_record_visited_at, User.user_name)
+            .join(Pregnancy, PrenatalRecord.pregnancy_id == Pregnancy.id)
+            .join(User, Pregnancy.user_id == User.id)
+            .where(PrenatalRecord.doctor_id == doctor_id, managed,
+                User.user_status.is_(True), User.user_deleted_at.is_(None))
+            .order_by(PrenatalRecord.pren_record_visited_at.desc(), PrenatalRecord.id.desc()).limit(5)
+        )).all()
+        return {"limit": 5, "items": [{
+            "id": row.id, "pregnancy_id": row.pregnancy_id, "title": row.pren_record_title,
+            "visited_at": row.pren_record_visited_at.astimezone(KST).isoformat(), "mother_name": row.user_name,
+        } for row in rows]}
+
     async def require_care(self, doctor_id, pregnancy_id, write=False):
         query = select(Link).where(Link.doctor_id == doctor_id, Link.pregnancy_id == pregnancy_id,
             Link.preg_care_link_status.is_(True), Link.preg_care_link_request_status == "APPROVED",

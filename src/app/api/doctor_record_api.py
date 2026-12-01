@@ -11,6 +11,11 @@ from app.config.risk_features import FEATURES, FEATURE_SCHEMA_VERSION
 router = APIRouter()
 
 
+@router.get("/recent-records")
+async def recent_records(doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
+    return response(await DoctorRecordService(db).recent_records(doctor.id))
+
+
 @router.get("/feature-schema")
 async def feature_schema(doctor: DoctorSessionDTO = Depends(approved_doctor)):
     return response({"version": FEATURE_SCHEMA_VERSION, "provisional": True, "features": FEATURES})
