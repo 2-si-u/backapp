@@ -3,6 +3,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 
+DirectoryPregnancyStatus = Literal["active", "ended"]
+
+
 class AccessRequestCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     submission_key: UUID

@@ -33,10 +33,34 @@ class RecordAccessTests(unittest.IsolatedAsyncioTestCase):
         for expiry in (None,datetime.now(timezone.utc)-timedelta(seconds=1)):
             self.assertEqual(effective_status(SimpleNamespace(status="APPROVED",expires_at=expiry)),"EXPIRED")
 
-    async def test_empty_search_is_not_a_full_directory_query(self):
-        db=SimpleNamespace(scalar=AsyncMock(),execute=AsyncMock())
-        result=await ClinicalRecordAccessService(db).directory(1,"",1,20)
-        self.assertEqual(result["items"],[]);db.execute.assert_not_called();db.scalar.assert_not_called()
+    async def test_default_and_status_filtered_counts_require_current_access(self):
+        for query, status in (("", None), ("", "ended"), ("김서연", "active")):
+            with self.subTest(query=query, status=status):
+                db = SimpleNamespace(scalar=AsyncMock(return_value=0), execute=AsyncMock())
+                result = await ClinicalRecordAccessService(db).directory(1, query, 1, 10, status)
+                self.assertEqual(result, {"items": [], "total": 0, "page": 1, "page_size": 10})
+                sql = str(db.scalar.call_args.args[0])
+                self.assertIn("pregnancy_care_links.doctor_id", sql)
+                self.assertIn("clinical_record_access.doctor_id", sql)
+                self.assertIn("clinical_record_access.expires_at >", sql)
+                self.assertIn("users.user_deleted_at IS NULL", sql)
+                db.execute.assert_not_awaited()
+
+    async def test_unapproved_exact_search_results_hide_pregnancy_status(self):
+        row = SimpleNamespace(id=2, user_name="김서연", managed=False, pregnancy_status=None)
+        db = SimpleNamespace(
+            scalar=AsyncMock(return_value=1),
+            execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [row])),
+            scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [])),
+        )
+        result = await ClinicalRecordAccessService(db).directory(1, "김서연", 1, 10)
+        self.assertEqual(result["items"], [{
+            "pregnancy_id": 2, "mother_name": "김*연", "managed": False,
+            "pregnancy_status": None, "access": None,
+        }])
+        count = db.scalar.call_args.args[0]
+        self.assertIn("users.user_name =", str(count))
+        self.assertNotIn("clinical_record_access", str(count))
 
     async def test_detail_requires_grant_before_record_lookup(self):
         db=SimpleNamespace(scalar=AsyncMock())

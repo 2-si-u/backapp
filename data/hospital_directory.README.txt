@@ -25,5 +25,5 @@ hospital_directory_id 입력명과 HospitalDirectory import는 기존 API 호환
 public.hospital_directory는 더 이상 사용하지 않습니다.
 원본과 의사 연결·ID 대응표는 hospital_merge_backup_20261201 스키마에 백업했습니다.
 기존 hospital_directory.csv는 출처 원본 보관용이며 재시드하면 안 됩니다.
-초기 통합 명령: python scripts/migrate_unified_hospitals.py
-통합 완료 DB에서는 재실행해도 아무 변경을 하지 않습니다.
+초기 통합 이관 코드는 정리 전 Git 이력에 보관되어 있습니다.
+공유 데이터 입력은 data/병원목록_사용법.txt를 참고하세요.

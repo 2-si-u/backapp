@@ -9,6 +9,7 @@ from app.model.user_model import User
 from app.model.doctor_model import Doctor
 from app.model.prenatal_record_model import PrenatalRecord as Record
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
+from app.schema.clinical_record_access_schema import DirectoryPregnancyStatus
 from app.service.doctor_record_service import DoctorRecordService
 from app.service.doctor_sharing_service import approved_links
 from app.service.doctor_patient_service import KST
@@ -33,31 +34,70 @@ def grant_data(row):
         "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None}
 
 
+def active_grant_conditions():
+    return (
+        Grant.status == "APPROVED",
+        Grant.scope_version == SCOPE_VERSION,
+        Grant.revoked_at.is_(None),
+        Grant.expires_at > datetime.now(timezone.utc),
+    )
+
+
 class ClinicalRecordAccessService:
     def __init__(self, db): self.db = db
 
-    async def directory(self, doctor_id, query, page, page_size):
+    async def directory(
+        self, doctor_id, query, page, page_size, pregnancy_status: DirectoryPregnancyStatus | None = None,
+    ):
         query = query.strip()
-        if not query: return {"items": [], "total": 0, "page": page, "page_size": page_size}
+        managed = exists(select(Link.id).where(
+            Link.pregnancy_id == P.id, Link.doctor_id == doctor_id, *approved_links(),
+        ))
+        granted = exists(select(Grant.id).where(
+            Grant.pregnancy_id == P.id, Grant.doctor_id == doctor_id, *active_grant_conditions(),
+        ))
+        can_view_status = managed | granted
+        active = and_(P.pregnancy_status == "PREBIRTH", P.pregnancy_ended_on.is_(None))
+        base = [User.user_status.is_(True), User.user_deleted_at.is_(None)]
+        # 정확 검색에서 발견할 수 있어도 승인 없는 산모의 상태는 조회 조건에 쓰지 않습니다.
+        if not query or pregnancy_status is not None:
+            base.append(can_view_status)
         if query.isascii() and query.isdecimal():
-            if not 0 < int(query) <= 9223372036854775807: raise HTTPException(422, "유효한 임신 ID를 입력해 주세요.")
-            match = P.id == int(query)
-        else:
-            if len(query) < 2: raise HTTPException(422, "산모 이름 전체 또는 임신 ID를 입력해 주세요.")
-            # 이름 검색은 정확히 일치하는 경우만 조회합니다. 와일드카드 전체 조회는 제공하지 않습니다.
-            match = User.user_name == query
-        base = [match, User.user_status.is_(True), User.user_deleted_at.is_(None)]
-        total = await self.db.scalar(select(func.count()).select_from(P).join(User, P.user_id == User.id).where(*base))
-        managed = exists(select(Link.id).where(Link.pregnancy_id == P.id, Link.doctor_id == doctor_id, *approved_links()))
-        rows = (await self.db.execute(select(P.id, User.user_name, managed.label("managed")).join(User, P.user_id == User.id)
-            .where(*base).order_by(P.id.desc()).offset((page-1)*page_size).limit(page_size))).all()
+            pregnancy_id = int(query)
+            if not 0 < pregnancy_id <= 9223372036854775807:
+                raise HTTPException(422, "유효한 임신 ID를 입력해 주세요.")
+            base.append(P.id == pregnancy_id)
+        elif query:
+            if len(query) < 2:
+                raise HTTPException(422, "산모 이름 전체 또는 임신 ID를 입력해 주세요.")
+            base.append(User.user_name == query)
+        if pregnancy_status is not None:
+            base.append(active if pregnancy_status == "active" else ~active)
+
+        directory_query = select(P.id).join(User, P.user_id == User.id).where(*base)
+        total = await self.db.scalar(select(func.count()).select_from(directory_query.subquery()))
+        offset = (page - 1) * page_size
+        if offset >= total:
+            return {"items": [], "total": total, "page": page, "page_size": page_size}
+
+        status = case((can_view_status, case((active, "active"), else_="ended")))
+        rows = (await self.db.execute(
+            directory_query.add_columns(User.user_name, managed.label("managed"), status.label("pregnancy_status"))
+            .order_by(P.pregnancy_created_at.desc(), P.id.desc()).offset(offset).limit(page_size)
+        )).all()
         latest = {}
         if rows:
             rank = select(Grant.id, func.row_number().over(partition_by=Grant.pregnancy_id, order_by=Grant.id.desc()).label("rank"))\
                 .where(Grant.doctor_id == doctor_id, Grant.pregnancy_id.in_([row.id for row in rows])).subquery()
             for grant in (await self.db.scalars(select(Grant).join(rank, Grant.id == rank.c.id).where(rank.c.rank == 1))).all(): latest[grant.pregnancy_id] = grant
-        return {"items": [{"pregnancy_id": row.id, "mother_name": masked_name(row.user_name), "managed": row.managed,
-            "access": grant_data(latest[row.id]) if row.id in latest else None} for row in rows], "total": total, "page": page, "page_size": page_size}
+        items = [{
+            "pregnancy_id": row.id,
+            "mother_name": masked_name(row.user_name),
+            "managed": row.managed,
+            "pregnancy_status": row.pregnancy_status,
+            "access": grant_data(latest[row.id]) if row.id in latest else None,
+        } for row in rows]
+        return {"items": items, "total": total, "page": page, "page_size": page_size}
 
     async def _pregnancy(self, pregnancy_id, user_id=None, lock=False):
         query = select(P).join(User, P.user_id == User.id).where(P.id == pregnancy_id, User.user_status.is_(True), User.user_deleted_at.is_(None))
@@ -132,9 +172,8 @@ class ClinicalRecordAccessService:
 
     async def _require_access(self, doctor_id, pregnancy_id):
         row = await self.db.scalar(select(Grant).join(P, Grant.pregnancy_id == P.id).join(User, P.user_id == User.id)
-            .where(Grant.doctor_id == doctor_id, P.id == pregnancy_id, Grant.status == "APPROVED", Grant.scope_version == SCOPE_VERSION,
-                Grant.revoked_at.is_(None),
-                Grant.expires_at > datetime.now(timezone.utc), User.user_status.is_(True), User.user_deleted_at.is_(None))
+            .where(Grant.doctor_id == doctor_id, P.id == pregnancy_id, *active_grant_conditions(),
+                User.user_status.is_(True), User.user_deleted_at.is_(None))
             .with_for_update(read=True, of=Grant))
         if not row: raise HTTPException(404, "유효한 검진 기록 열람 승인이 없습니다. 승인·만료·철회 상태를 확인해 주세요.")
         return row
