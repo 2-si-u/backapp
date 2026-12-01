@@ -9,7 +9,6 @@ from app.model.doctor_model import Doctor
 from app.model.user_model import User
 from app.model.pregnancy_record_model import PregnancyRecord as Record
 from app.model.pregnancy_symptom_model import PregnancySymptom
-from app.service.doctor_record_service import DoctorRecordService
 from app.service.doctor_patient_service import KST
 
 
@@ -83,20 +82,17 @@ class DoctorSharingService:
         return {"share_contact": values.share_contact, "version": values.expected_version + 1}
 
     async def doctor_context(self, doctor_id, pregnancy_id, page, page_size):
-        pregnancy = await DoctorRecordService(self.db).require_care(doctor_id, pregnancy_id)
-        links = (await self.db.scalars(select(Link).where(Link.doctor_id == doctor_id, Link.pregnancy_id == pregnancy_id, *approved_links()))).all()
-        if not links: raise HTTPException(404, "의료진 연결 상태가 변경됐습니다.")
-        flags = maternal_flags(links)
-        guardians = []
-        if flags["share_guardian_contacts"]:
-            rows = (await self.db.execute(select(User.id, User.user_name, User.user_phone).join(Rel, Rel.user_id == User.id)
-                .where(Rel.pregnancy_id == pregnancy_id, *approved_relations(), Rel.share_contact_with_doctors.is_(True),
-                    User.id != pregnancy.user_id, User.user_status.is_(True), User.user_deleted_at.is_(None))
-                .distinct().order_by(User.id))).all()
-            guardians = [{"id": row.id, "name": row.user_name, "phone": row.user_phone} for row in rows]
-        result = {"guardian_contacts": {"shared": flags["share_guardian_contacts"], "items": guardians},
-            "symptoms": {"shared": flags["share_symptoms"], "items": [], "total": None, "page": page, "page_size": page_size}}
-        if not flags["share_symptoms"]: return result
+        pregnancy = await self.db.scalar(select(P).join(User, P.user_id == User.id).where(
+            P.id == pregnancy_id, User.user_status.is_(True), User.user_deleted_at.is_(None)))
+        if not pregnancy:
+            raise HTTPException(404, "접근 가능한 산모를 찾을 수 없습니다.")
+        rows = (await self.db.execute(select(User.id, User.user_name, User.user_phone).join(Rel, Rel.user_id == User.id)
+            .where(Rel.pregnancy_id == pregnancy_id, *approved_relations(),
+                User.id != pregnancy.user_id, User.user_status.is_(True), User.user_deleted_at.is_(None))
+            .distinct().order_by(User.id))).all()
+        guardians = [{"id": row.id, "name": row.user_name, "phone": row.user_phone} for row in rows]
+        result = {"guardian_contacts": {"shared": True, "items": guardians},
+            "symptoms": {"shared": True, "items": [], "total": 0, "page": page, "page_size": page_size}}
         conditions = [Record.pregnancy_id == pregnancy_id, Record.preg_record_date <= datetime.now(timezone.utc)]
         total = await self.db.scalar(select(func.count()).select_from(Record).where(*conditions))
         records = (await self.db.scalars(select(Record).where(*conditions).order_by(Record.preg_record_date.desc(), Record.id.desc())
