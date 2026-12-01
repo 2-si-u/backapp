@@ -74,7 +74,7 @@ class MapApiTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "no-store")
         row = response.json()["data"][0]
         self.assertEqual(set(row), {"id", "hospital_latitude", "hospital_longitude", "hospital_type",
-            "hospital_name", "hospital_address", "hospital_phone"})
+            "hospital_name", "hospital_address", "hospital_phone", "from_delivery_list", "from_obgyn_list", "hospital_night_service"})
         self.assertIsNone(row["hospital_phone"])
         self.repo.get_nestep_hospitals.assert_awaited_once_with()
 

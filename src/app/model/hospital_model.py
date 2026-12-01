@@ -1,26 +1,23 @@
-from sqlalchemy import BigInteger, Text, Boolean, Identity, Numeric, Enum as SQLEnum
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Identity, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
-
-# PostgreSQL의 Base를 상속받아서 서버가 켜질 때 동기화시킨다.
-from app.enum.hospital_enum import HospitalTypeEnum
 from app.infrastructure.postgresql import Base
 
-class Hospital(Base):
-    __tablename__ = "hospitals"  # 병원
 
-    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)  # 기본키 (PK)
-    hospital_latitude: Mapped[float] = mapped_column(Numeric(asdecimal=False), nullable=False)  # 위도
-    hospital_longitude: Mapped[float] = mapped_column(Numeric(asdecimal=False), nullable=False)  # 경도
-    hospital_type: Mapped[HospitalTypeEnum] = mapped_column(
-        SQLEnum(
-            HospitalTypeEnum,
-            native_enum=False,
-            values_callable=lambda kinds: [kind.value for kind in kinds],
-            validate_strings=True,
-        ),
-        nullable=False,
-    )  # 원본 종별: 상급종합병원, 종합병원, 병원, 의원, 조산원
-    hospital_name: Mapped[str] = mapped_column(Text, nullable=False)  # 기관명
-    hospital_address: Mapped[str] = mapped_column(Text, nullable=False)  # 주소
-    hospital_phone: Mapped[str] = mapped_column(Text, nullable=False)  # 전화번호
-    hospital_night_service: Mapped[bool] = mapped_column(Boolean, nullable=False)  # 야간 운영 여부
+class Hospital(Base):
+    """지도와 의료진 가입에서 공유하는 통합 기관 목록."""
+    __tablename__ = "hospitals"
+    __table_args__ = (CheckConstraint("from_delivery_list OR from_obgyn_list", name="ck_hospital_origin"),
+        CheckConstraint("from_delivery_list OR hospital_night_service IS NULL", name="ck_hospital_night_origin"))
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    hospital_name: Mapped[str] = mapped_column(Text, nullable=False)
+    hospital_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    hospital_address: Mapped[str] = mapped_column(Text, nullable=False)
+    hospital_phone: Mapped[str | None] = mapped_column(Text)
+    hospital_latitude: Mapped[float | None] = mapped_column(Numeric(asdecimal=False))
+    hospital_longitude: Mapped[float | None] = mapped_column(Numeric(asdecimal=False))
+    from_delivery_list: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    from_obgyn_list: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    hospital_night_service: Mapped[bool | None] = mapped_column(Boolean)
+    obgyn_specialist_count: Mapped[int | None] = mapped_column(Integer)
+    prenatal_service_status: Mapped[str] = mapped_column(String(20), nullable=False, default="UNCONFIRMED")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

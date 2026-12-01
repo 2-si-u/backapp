@@ -95,4 +95,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    raise SystemExit("이전 두 테이블용 스크립트입니다. scripts/migrate_unified_hospitals.py를 사용하세요.")

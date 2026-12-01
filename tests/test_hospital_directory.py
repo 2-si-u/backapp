@@ -47,7 +47,7 @@ class DirectorySubmissionTests(unittest.IsolatedAsyncioTestCase):
         doctor = await DoctorVerificationService(db, self.storage).submit(self.identity, application(), None)
         self.assertEqual(doctor.hospital_directory_id, 77)
         self.assertEqual(doctor.doctor_hospital, "DB 원본 병원")
-        self.assertIsNone(doctor.hospital_id)
+        self.assertEqual(doctor.hospital_id, 77)
         self.assertEqual(doctor.doctor_review_status, "PENDING")
         self.assertFalse(doctor.doctor_verification_status)
 
@@ -87,5 +87,5 @@ class DirectorySearchTests(unittest.TestCase):
         self.assertEqual(response.json()["data"][0]["id"], 77)
         self.assertEqual(response.headers["cache-control"], "no-store")
         statement = self.db.execute.call_args.args[0]
-        self.assertIn("hospital_directory.is_active", str(statement))
+        self.assertIn("hospitals.is_active", str(statement))
         self.assertIn("%\\%\\_%", statement.compile().params.values())
