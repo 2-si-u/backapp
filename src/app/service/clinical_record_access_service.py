@@ -53,15 +53,8 @@ class ClinicalRecordAccessService:
         managed = exists(select(Link.id).where(
             Link.pregnancy_id == P.id, Link.doctor_id == doctor_id, *approved_links(),
         ))
-        granted = exists(select(Grant.id).where(
-            Grant.pregnancy_id == P.id, Grant.doctor_id == doctor_id, *active_grant_conditions(),
-        ))
-        can_view_status = managed | granted
         active = and_(P.pregnancy_status == "PREBIRTH", P.pregnancy_ended_on.is_(None))
         base = [User.user_status.is_(True), User.user_deleted_at.is_(None)]
-        # 정확 검색에서 발견할 수 있어도 승인 없는 산모의 상태는 조회 조건에 쓰지 않습니다.
-        if not query or pregnancy_status is not None:
-            base.append(can_view_status)
         if query.isascii() and query.isdecimal():
             pregnancy_id = int(query)
             if not 0 < pregnancy_id <= 9223372036854775807:
@@ -80,7 +73,7 @@ class ClinicalRecordAccessService:
         if offset >= total:
             return {"items": [], "total": total, "page": page, "page_size": page_size}
 
-        status = case((can_view_status, case((active, "active"), else_="ended")))
+        status = case((active, "active"), else_="ended")
         rows = (await self.db.execute(
             directory_query.add_columns(User.user_name, managed.label("managed"), status.label("pregnancy_status"))
             .order_by(P.pregnancy_created_at.desc(), P.id.desc()).offset(offset).limit(page_size)
