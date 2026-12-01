@@ -88,7 +88,7 @@ async def main(args):
                 await c.execute(text("SET LOCAL search_path TO public"))
                 await c.execute(text("SET LOCAL lock_timeout='5s'"))
                 await c.execute(text('SELECT pg_advisory_xact_lock(20261201,3)'))
-                await c.execute(text((ROOT/'scripts/create_hospitals.sql').read_text(encoding='utf-8')))
+                await c.execute(text((ROOT/'data/create_hospitals.sql').read_text(encoding='utf-8')))
                 await c.execute(text('LOCK TABLE hospitals IN SHARE ROW EXCLUSIVE MODE'))
                 await insert_rows(c,rows)
             print(f'병원 입력 완료: {len(rows):,}행. ID 유지, 기존 ID 갱신, 다른 행 삭제 없음.')

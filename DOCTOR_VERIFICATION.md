@@ -2,11 +2,13 @@
 
 ## 로컬 실행
 
+과거 DB 이관 파일은 정리 전 Git 이력에 보관되어 있습니다. 새 DB의 테이블은 서버 시작 시 ORM으로 생성됩니다. 기존 DB의 컬럼·제약 변경과 데이터 변환은 자동 적용되지 않으므로 해당 도입 시점의 이관 내용을 확인해야 합니다.
+
+관리자 계정과 면허증 전용 비공개 버킷은 각 환경의 `.env`에 설정합니다.
+
 기존 `backapp` 파이썬 환경과 PostgreSQL·Redis를 사용합니다.
 
 ```powershell
-python scripts/migrate_doctor_verification.py
-python scripts/setup_doctor_review.py --bucket <면허증-전용-비공개-버킷>
 cd src
 uvicorn main:app --reload --port 10000
 ```
@@ -67,4 +69,4 @@ python -m unittest discover -s tests -p 'test_doctor*.py' -v
 
 이미지 검증·위조 필드 거부·S3 공개 차단·DB 실패 파일 정리·관리자 권한·검토 버전 충돌 및 기존 OAuth 테스트를 포함합니다. 별도로 실제 DB/Redis/S3/API와 브라우저 통합 검증을 수행했습니다. 통합 검증의 소셜 인증 상태는 합성 fixture를 사용하며 외부 OAuth 실제 로그인 검증을 대신하지 않습니다.
 
-사용자가 요청한 네이버 로컬 승인 테스트 계정은 기존 일반 회원의 실제 동일 네이버 앱 식별자를 재사용했습니다. 소속에 개발용 테스트 계정임을 표시하며 실제 면허 심사를 완료했다는 의미는 아닙니다. 관련 재현 스크립트는 `scripts/create_local_doctor_test_account.py`입니다.
+사용자가 요청한 네이버 로컬 승인 테스트 계정은 기존 일반 회원의 실제 동일 네이버 앱 식별자를 재사용했습니다. 소속에 개발용 테스트 계정임을 표시하며 실제 면허 심사를 완료했다는 의미는 아닙니다. 관련 재현 스크립트는 정리 전 Git 이력에 보관되어 있습니다.

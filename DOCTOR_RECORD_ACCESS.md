@@ -48,10 +48,8 @@
 ### clinical_record_access_events
 성공한 열람의 access_id, doctor_id, pregnancy_id, record_id(nullable), action(LIST/DETAIL/HISTORY), occurred_at을 저장합니다. 기록 내용 자체를 로그에 복제하지 않습니다. 검색·실패 요청의 별도 보안 로그 화면은 이번 범위가 아닙니다.
 
-로컬 DB 적용 완료. 다른 환경은 해당 브랜치에서 서버 실행 전에:
-```powershell
-python scripts/migrate_clinical_record_access.py
-```
+로컬 DB 적용 완료. 다른 환경의 기존 DB 변경 시 다음 사항을 확인합니다.
+과거 DB 이관 파일은 정리 전 Git 이력에 보관되어 있습니다. 새 DB의 테이블은 서버 시작 시 ORM으로 생성됩니다. 기존 DB의 컬럼·제약 변경과 데이터 변환은 자동 적용되지 않으므로 해당 도입 시점의 이관 내용을 확인해야 합니다.
 재실행 가능하며 기존 데이터에 승인·담당 연결을 자동 부여하지 않습니다.
 
 ## API
