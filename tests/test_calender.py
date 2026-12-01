@@ -70,10 +70,10 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_month_december_rolls_over_year_and_marks_dates(self):
         self.repo.find_prenatal_records_between.return_value = [
-            SimpleNamespace(pren_record_visited_at=datetime(2026, 12, 31, 23, 30, tzinfo=KST))]
+            SimpleNamespace(id=1, pren_record_title="산전 검진", pren_record_visited_at=datetime(2026, 12, 31, 23, 30, tzinfo=KST))]
         data = await self.service.get_month(7, 11, 2026, 12)
         self.repo.find_schedules_between.assert_awaited_once_with(11, datetime(2026, 12, 1, tzinfo=KST), datetime(2027, 1, 1, tzinfo=KST))
-        self.assertEqual(data.prenatal_record_dates, [date(2026, 12, 31)])
+        self.assertEqual(data.prenatal_records[0].model_dump(), {"id": 1, "pren_record_title": "산전 검진", "date": date(2026, 12, 31)})
 
     async def test_create_links_schedule_to_calender_of_its_korean_day(self):
         time = datetime.now(KST).replace(hour=23, minute=30) + timedelta(days=2)

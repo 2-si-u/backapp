@@ -4,7 +4,8 @@ from fastapi import Depends, HTTPException
 
 from app.repository.calender_repository import CalenderRepository, get_calender_repository
 from app.schema.calender_schema import (
-    CalenderDayResponseDTO, CalenderMonthResponseDTO, CalenderPrenatalRecordDTO, CalenderScheduleCreateDTO,
+    CalenderDayResponseDTO, CalenderMonthPrenatalRecordDTO, CalenderMonthResponseDTO,
+    CalenderMonthSymptomRecordDTO, CalenderPrenatalRecordDTO, CalenderScheduleCreateDTO,
     CalenderScheduleResponseDTO, CalenderScheduleUpdateDTO, CalenderSymptomRecordDTO,
 )
 
@@ -105,8 +106,15 @@ class CalenderService:
         return CalenderMonthResponseDTO(
             year=year, month=month,
             schedules=[CalenderScheduleResponseDTO.model_validate(s) for s in schedules],
-            prenatal_record_dates=sorted({_kst_date(r.pren_record_visited_at) for r in prenatal}),
-            symptom_record_dates=sorted({_kst_date(r.preg_record_date) for r, _ in symptoms}),
+            prenatal_records=[
+                CalenderMonthPrenatalRecordDTO(
+                    id=r.id, pren_record_title=r.pren_record_title, date=_kst_date(r.pren_record_visited_at))
+                for r in prenatal
+            ],
+            symptom_records=[
+                CalenderMonthSymptomRecordDTO(id=r.id, symptoms=names, date=_kst_date(r.preg_record_date))
+                for r, names in symptoms
+            ],
         )
 
     # 5. 날짜별 상세 (해당 날짜의 일정 + 진료 기록 + 증상 일지, 진료 기록/증상 일지는 읽기 전용)

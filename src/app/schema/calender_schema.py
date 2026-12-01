@@ -103,10 +103,19 @@ class CalenderDayResponseDTO(BaseModel):
     symptom_records: list[CalenderSymptomRecordDTO]
 
 
-# 7. 월별 조회 (일정 목록 + 진료 기록/증상 일지가 있는 날짜 표시용)
+# 7. 월별 조회용 기록 (날짜별로 달력 칸에 제목을 보여주기 위해 date를 함께 내려준다)
+class CalenderMonthPrenatalRecordDTO(CalenderPrenatalRecordDTO):
+    date: date
+
+
+class CalenderMonthSymptomRecordDTO(CalenderSymptomRecordDTO):
+    date: date
+
+
+# 8. 월별 조회 (일정 목록 + 날짜가 붙은 진료 기록/증상 일지 목록)
 class CalenderMonthResponseDTO(BaseModel):
     year: int
     month: int
     schedules: list[CalenderScheduleResponseDTO]
-    prenatal_record_dates: list[date]
-    symptom_record_dates: list[date]
+    prenatal_records: list[CalenderMonthPrenatalRecordDTO]
+    symptom_records: list[CalenderMonthSymptomRecordDTO]
