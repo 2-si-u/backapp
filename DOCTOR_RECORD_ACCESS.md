@@ -1,9 +1,9 @@
 # 다른 산모 검색·기록 열람 권한 · 11단계
 
 ## 화면
-- 의료진 왼쪽 메뉴 `산모 조회`(`/directory`). 병원·담당 의료진 구분 없이 임신이 등록된 활성 산모를 검색합니다.
-- 이름 전체가 정확히 일치하거나 임신 ID가 맞을 때만 검색합니다. 검색어 없이 전체 명단을 나열하지 않습니다.
-- 승인 전 결과는 이름 일부 가림, 임신 ID, 본인 담당 여부, 본인의 열람 요청 상태입니다. 연락처·태명·주수·예정일·검진 내용은 반환하지 않습니다.
+- 의료진 왼쪽 메뉴 `산모 조회`(`/directory`). 기본 화면은 본인의 담당 산모와 유효한 열람 승인을 받은 임신을 등록 최신순으로 10건씩 표시합니다.
+- 이름 전체 또는 임신 ID가 정확히 일치하면 병원과 담당 여부에 관계없이 검색합니다. `임신 중`과 `임신 종료` 필터는 담당 또는 유효한 열람 승인 범위에만 적용하며 검색어와 함께 사용할 수 있습니다.
+- 목록 이름은 일부 가립니다. 연락처·태명·주수·예정일·검진 내용은 반환하지 않습니다. 비담당·미승인 검색 결과에는 임신 상태를 표시하지 않습니다.
 - 의료진이 목적을 입력하여 요청하고 산모가 마이페이지 → `검진 기록 열람 승인`(`/pregnancies/record-access`)에서 수락/반려합니다.
 - 산모는 승인 시점부터 1일/7일/30일 중 허용 기간을 고릅니다. 기본 선택은 1일입니다.
 - 승인 후 `공유 검진 기록` 화면에서 해당 임신의 모든 작성 의료진 기록, 검사 결과, 현재 버전의 예측·소견, 정정 이력을 읽기 전용으로 확인합니다.
@@ -56,7 +56,7 @@ python scripts/migrate_clinical_record_access.py
 
 ## API
 의료진 접두사 `/doctors/auth/workspace`:
-- GET `/directory?query={이름전체또는임신ID}&page=1`: 최대 20건씩. 활성 산모만 반환.
+- GET `/directory?query={이름전체또는임신ID}&pregnancy_status={active|ended}&page=1&page_size=10`: 검색어와 상태는 선택 사항. 최대 20건씩, 활성 계정만 반환. 담당이나 유효한 열람 승인이 없으면 결과의 `pregnancy_status`는 `null`.
 - POST `/directory/{pregnancyId}/access-requests`: submission_key, purpose. 실제 승인 세션의 의료진으로 요청.
 - POST `/directory/{pregnancyId}/access-requests/{accessId}/cancel`: 본인의 대기 요청 취소.
 - GET `/directory/{pregnancyId}/records`: 승인된 임신의 목록, 20건씩.
