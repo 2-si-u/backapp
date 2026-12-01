@@ -26,6 +26,12 @@ async def directory(
     return response(await ClinicalRecordAccessService(db).directory(doctor.id, query, page, page_size, pregnancy_status))
 
 
+@doctor_router.get("/directory/{pregnancy_id}/overview")
+async def overview(pregnancy_id: EntityId, doctor: DoctorSessionDTO = Depends(approved_doctor),
+                   db: AsyncSession = Depends(get_postgresql_db)):
+    return response(await ClinicalRecordAccessService(db).overview(doctor.id, pregnancy_id))
+
+
 @doctor_router.post("/directory/{pregnancy_id}/access-requests")
 async def request_access(pregnancy_id: EntityId, values: AccessRequestCreate, request: Request,
                          doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):

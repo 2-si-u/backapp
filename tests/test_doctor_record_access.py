@@ -49,17 +49,25 @@ class RecordAccessTests(unittest.IsolatedAsyncioTestCase):
                 db.execute.assert_not_awaited()
 
     async def test_unconnected_search_result_shows_status_without_record_access(self):
-        row = SimpleNamespace(id=2, user_name="김서연", managed=False, pregnancy_status="active")
+        now = datetime.now(timezone.utc)
+        pregnancy = SimpleNamespace(id=2, pregnancy_status="PREBIRTH", pregnancy_ended_on=None,
+            pregnancy_due_date=now+timedelta(days=140))
+        row = (pregnancy, "김서연", False, None, 0)
         db = SimpleNamespace(
             scalar=AsyncMock(return_value=1),
             execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [row])),
             scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [])),
         )
         result = await ClinicalRecordAccessService(db).directory(1, "김서연", 1, 10)
-        self.assertEqual(result["items"], [{
-            "pregnancy_id": 2, "mother_name": "김*연", "managed": False,
-            "pregnancy_status": "active", "access": None,
-        }])
+        item = result["items"][0]
+        self.assertEqual(item["mother_name"], "김서연")
+        self.assertEqual(item["pregnancy_id"], 2)
+        self.assertEqual(item["pregnancy_status"], "active")
+        self.assertFalse(item["managed"])
+        self.assertIsNone(item["access"])
+        self.assertEqual(item["record_count"], 0)
+        self.assertEqual(item["baby_names"], [])
+        self.assertIsNone(item["last_visited_at"])
         count = db.scalar.call_args.args[0]
         self.assertIn("users.user_name =", str(count))
         self.assertNotIn("clinical_record_access", str(count))

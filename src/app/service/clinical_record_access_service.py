@@ -6,13 +6,15 @@ from sqlalchemy.exc import IntegrityError
 from app.model.clinical_record_access_model import ClinicalRecordAccess as Grant, ClinicalRecordAccessEvent as Event, SCOPE_VERSION
 from app.model.pregnancy_model import Pregnancy as P
 from app.model.user_model import User
+from app.model.fetus_model import Fetus
+from app.model.reservation_model import Reservation
 from app.model.doctor_model import Doctor
 from app.model.prenatal_record_model import PrenatalRecord as Record
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.schema.clinical_record_access_schema import DirectoryPregnancyStatus
 from app.service.doctor_record_service import DoctorRecordService
 from app.service.doctor_sharing_service import approved_links
-from app.service.doctor_patient_service import KST
+from app.service.doctor_patient_service import KST, gestational_days, pregnancy_active
 
 
 def masked_name(name):
@@ -32,6 +34,20 @@ def grant_data(row):
         "decided_at": row.decided_at.isoformat() if row.decided_at else None,
         "expires_at": row.expires_at.astimezone(KST).isoformat() if row.expires_at else None,
         "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None}
+
+
+def pregnancy_summary(pregnancy, name, baby_names):
+    active = pregnancy_active(pregnancy)
+    reference_date = pregnancy.pregnancy_ended_on if not active else None
+    days = gestational_days(pregnancy, reference_date) if active or reference_date else None
+    return {
+        "pregnancy_id": pregnancy.id, "mother_name": name, "baby_names": baby_names,
+        "weeks": days // 7 if days is not None else None,
+        "days": days % 7 if days is not None else None,
+        "due_date": pregnancy.pregnancy_due_date.astimezone(KST).isoformat() if pregnancy.pregnancy_due_date else None,
+        "pregnancy_status": "active" if active else "ended",
+        "ended_on": pregnancy.pregnancy_ended_on.astimezone(KST).isoformat() if pregnancy.pregnancy_ended_on else None,
+    }
 
 
 class ClinicalRecordAccessService:
@@ -58,25 +74,49 @@ class ClinicalRecordAccessService:
         if pregnancy_status is not None:
             base.append(active if pregnancy_status == "active" else ~active)
 
-        directory_query = select(P.id).join(User, P.user_id == User.id).where(*base)
+        directory_query = select(P).join(User, P.user_id == User.id).where(*base)
         total = await self.db.scalar(select(func.count()).select_from(directory_query.subquery()))
         offset = (page - 1) * page_size
         if offset >= total:
             return {"items": [], "total": total, "page": page, "page_size": page_size}
 
-        status = case((active, "active"), else_="ended")
+        recent = select(func.max(Record.pren_record_visited_at)).where(Record.pregnancy_id == P.id).correlate(P).scalar_subquery()
+        count = select(func.count()).where(Record.pregnancy_id == P.id).correlate(P).scalar_subquery()
         rows = (await self.db.execute(
-            directory_query.add_columns(User.user_name, managed.label("managed"), status.label("pregnancy_status"))
+            directory_query.add_columns(User.user_name, managed.label("managed"), recent, count)
             .order_by(P.pregnancy_created_at.desc(), P.id.desc()).offset(offset).limit(page_size)
         )).all()
+        names = {}
+        if rows:
+            fetuses = (await self.db.scalars(select(Fetus).where(Fetus.pregnancy_id.in_([row[0].id for row in rows])).order_by(Fetus.id))).all()
+            for fetus in fetuses:
+                names.setdefault(fetus.pregnancy_id, []).append(fetus.fetus_name)
         items = [{
-            "pregnancy_id": row.id,
-            "mother_name": masked_name(row.user_name),
-            "managed": row.managed,
-            "pregnancy_status": row.pregnancy_status,
+            **pregnancy_summary(pregnancy, name, names.get(pregnancy.id, [])),
+            "managed": is_managed, "record_count": record_count,
+            "last_visited_at": visited_at.astimezone(KST).isoformat() if visited_at else None,
             "access": None,
-        } for row in rows]
+        } for pregnancy, name, is_managed, visited_at, record_count in rows]
         return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+    async def overview(self, doctor_id, pregnancy_id):
+        pregnancy = await self._pregnancy(pregnancy_id)
+        owner = await self.db.get(User, pregnancy.user_id)
+        babies = (await self.db.scalars(select(Fetus.fetus_name).where(Fetus.pregnancy_id == pregnancy_id).order_by(Fetus.id))).all()
+        managed = bool(await self.db.scalar(select(Link.id).where(
+            Link.pregnancy_id == pregnancy_id, Link.doctor_id == doctor_id, *approved_links()).limit(1)))
+        latest = await self.db.scalar(select(Record).where(Record.pregnancy_id == pregnancy_id)
+            .order_by(Record.pren_record_visited_at.desc(), Record.id.desc()).limit(1))
+        record = (await DoctorRecordService(self.db).serialize_records(None, [latest]))[0] if latest else None
+        next_visit = await self.db.scalar(select(Reservation).where(
+            Reservation.pregnancy_id == pregnancy_id, Reservation.doctor_id == doctor_id,
+            Reservation.reservation_status == "SCHEDULED", Reservation.reservations_date >= datetime.now(timezone.utc))
+            .order_by(Reservation.reservations_date, Reservation.id).limit(1)) if managed else None
+        return {
+            "patient": pregnancy_summary(pregnancy, owner.user_name, list(babies)) | {"mother_phone": owner.user_phone, "managed": managed},
+            "latest_record": record,
+            "next_appointment": {"scheduled_at": next_visit.reservations_date.astimezone(KST).isoformat(), "title": next_visit.reservations_about} if next_visit else None,
+        }
 
     async def _pregnancy(self, pregnancy_id, user_id=None, lock=False):
         query = select(P).join(User, P.user_id == User.id).where(P.id == pregnancy_id, User.user_status.is_(True), User.user_deleted_at.is_(None))
