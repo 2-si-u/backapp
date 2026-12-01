@@ -10,6 +10,7 @@ from app.model.user_model import User
 from app.model.fetus_model import Fetus
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.model.prenatal_record_model import PrenatalRecord
+from app.model.reservation_model import Reservation
 from app.model.prenatal_record_revision_model import PrenatalRecordRevision as Revision
 from app.config.record_snapshots import record_snapshot, snapshot_changes
 from app.model.risk_analysis_model import RiskPredictionRun, RiskReviewNote
@@ -77,7 +78,9 @@ class DoctorRecordService:
     async def create(self, doctor_id, pregnancy_id, values):
         await self.require_care(doctor_id, pregnancy_id, write=True)
         key = str(values.submission_key)
-        payload = values.model_dump(mode="json", exclude={"submission_key"})
+        payload = values.model_dump(mode="json", exclude={"submission_key", "next_appointment"})
+        if values.next_appointment is not None:
+            payload["next_appointment"] = values.next_appointment.model_dump(mode="json")
         fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         existing = await self.db.scalar(select(PrenatalRecord).where(PrenatalRecord.doctor_id == doctor_id, PrenatalRecord.submission_key == key))
         if existing:
@@ -88,6 +91,9 @@ class DoctorRecordService:
             fetus = await self.db.get(Fetus, values.fetus_id)
             if not fetus or fetus.pregnancy_id != pregnancy_id:
                 raise HTTPException(422, "해당 임신의 태아를 선택해 주세요.")
+        if values.next_appointment is not None:
+            from app.service.doctor_appointment_service import require_future
+            require_future(values.next_appointment.scheduled_at)
         record = PrenatalRecord(pregnancy_id=pregnancy_id, fetus_id=values.fetus_id, doctor_id=doctor_id,
             pren_record_title=values.title, pren_record_visited_at=datetime.combine(values.visit_date, time.min, tzinfo=KST),
             pren_record_examination_notes=values.notes, pren_record_test_results=values.test_results,
@@ -103,6 +109,15 @@ class DoctorRecordService:
                 self.db.add(RiskPredictionRun(prenatal_record_id=record.id, risk_kind=kind, status="NOT_CONFIGURED",
                     feature_schema_version=FEATURE_SCHEMA_VERSION, input_snapshot=snapshot))
                 self.db.add(RiskReviewNote(prenatal_record_id=record.id, doctor_id=doctor_id, risk_kind=kind))
+            if values.next_appointment is not None:
+                from app.service.doctor_appointment_service import fingerprint as appointment_fingerprint
+                appointment = values.next_appointment
+                self.db.add(Reservation(
+                    doctor_id=doctor_id, pregnancy_id=pregnancy_id,
+                    reservations_date=appointment.scheduled_at, reservations_about=appointment.title,
+                    reservation_memo=appointment.memo, submission_key=key,
+                    payload_hash=appointment_fingerprint(appointment),
+                ))
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
