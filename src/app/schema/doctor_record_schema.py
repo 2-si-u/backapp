@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.config.risk_features import FEATURE_MAP
 from app.service.doctor_patient_service import KST
+from app.schema.doctor_appointment_schema import AppointmentValues
 
 RiskKind = Literal["MATERNAL", "PRETERM"]
 ReviewItem = Literal["verify_inputs", "review_context", "plan_follow_up"]
@@ -47,6 +48,7 @@ class DoctorRecordValuesDTO(BaseModel):
 class DoctorRecordCreateDTO(DoctorRecordValuesDTO):
     submission_key: UUID
     fetus_id: int | None = Field(default=None, gt=0)
+    next_appointment: AppointmentValues | None = None
 
 
 class DoctorRecordCorrectionDTO(DoctorRecordValuesDTO):

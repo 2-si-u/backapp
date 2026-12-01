@@ -14,6 +14,22 @@ def values(**changes):
 
 
 class AppointmentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_today_uses_korean_day_and_excludes_cancelled_unlinked_records(self):
+        db = SimpleNamespace(scalar=AsyncMock(return_value=0),
+            execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [])))
+        result = await DoctorAppointmentService(db).today(32)
+        self.assertEqual(result["items"], [])
+        query = db.execute.call_args.args[0]
+        sql = str(query)
+        self.assertIn("reservation_status =", sql)
+        self.assertIn("preg_care_link_status IS true", sql)
+        self.assertIn("users.user_deleted_at IS NULL", sql)
+        bounds = sorted(value for value in query.compile().params.values() if isinstance(value, datetime))
+        self.assertEqual(len(bounds), 2)
+        self.assertEqual(bounds[0].hour, 0)
+        self.assertEqual(bounds[0].utcoffset(), timedelta(hours=9))
+        self.assertEqual(bounds[1] - bounds[0], timedelta(days=1))
+
     def test_aware_date_required(self):
         with self.assertRaises(ValidationError):
             AppointmentCreate(**values(scheduled_at="2026-12-01T09:00"))

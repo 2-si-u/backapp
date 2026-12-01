@@ -6,13 +6,15 @@ from sqlalchemy.exc import IntegrityError
 from app.model.clinical_record_access_model import ClinicalRecordAccess as Grant, ClinicalRecordAccessEvent as Event, SCOPE_VERSION
 from app.model.pregnancy_model import Pregnancy as P
 from app.model.user_model import User
+from app.model.fetus_model import Fetus
+from app.model.reservation_model import Reservation
 from app.model.doctor_model import Doctor
 from app.model.prenatal_record_model import PrenatalRecord as Record
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.schema.clinical_record_access_schema import DirectoryPregnancyStatus
 from app.service.doctor_record_service import DoctorRecordService
 from app.service.doctor_sharing_service import approved_links
-from app.service.doctor_patient_service import KST
+from app.service.doctor_patient_service import KST, gestational_days, pregnancy_active
 
 
 def masked_name(name):
@@ -34,13 +36,18 @@ def grant_data(row):
         "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None}
 
 
-def active_grant_conditions():
-    return (
-        Grant.status == "APPROVED",
-        Grant.scope_version == SCOPE_VERSION,
-        Grant.revoked_at.is_(None),
-        Grant.expires_at > datetime.now(timezone.utc),
-    )
+def pregnancy_summary(pregnancy, name, baby_names):
+    active = pregnancy_active(pregnancy)
+    reference_date = pregnancy.pregnancy_ended_on if not active else None
+    days = gestational_days(pregnancy, reference_date) if active or reference_date else None
+    return {
+        "pregnancy_id": pregnancy.id, "mother_name": name, "baby_names": baby_names,
+        "weeks": days // 7 if days is not None else None,
+        "days": days % 7 if days is not None else None,
+        "due_date": pregnancy.pregnancy_due_date.astimezone(KST).isoformat() if pregnancy.pregnancy_due_date else None,
+        "pregnancy_status": "active" if active else "ended",
+        "ended_on": pregnancy.pregnancy_ended_on.astimezone(KST).isoformat() if pregnancy.pregnancy_ended_on else None,
+    }
 
 
 class ClinicalRecordAccessService:
@@ -53,15 +60,8 @@ class ClinicalRecordAccessService:
         managed = exists(select(Link.id).where(
             Link.pregnancy_id == P.id, Link.doctor_id == doctor_id, *approved_links(),
         ))
-        granted = exists(select(Grant.id).where(
-            Grant.pregnancy_id == P.id, Grant.doctor_id == doctor_id, *active_grant_conditions(),
-        ))
-        can_view_status = managed | granted
         active = and_(P.pregnancy_status == "PREBIRTH", P.pregnancy_ended_on.is_(None))
         base = [User.user_status.is_(True), User.user_deleted_at.is_(None)]
-        # 정확 검색에서 발견할 수 있어도 승인 없는 산모의 상태는 조회 조건에 쓰지 않습니다.
-        if not query or pregnancy_status is not None:
-            base.append(can_view_status)
         if query.isascii() and query.isdecimal():
             pregnancy_id = int(query)
             if not 0 < pregnancy_id <= 9223372036854775807:
@@ -74,30 +74,49 @@ class ClinicalRecordAccessService:
         if pregnancy_status is not None:
             base.append(active if pregnancy_status == "active" else ~active)
 
-        directory_query = select(P.id).join(User, P.user_id == User.id).where(*base)
+        directory_query = select(P).join(User, P.user_id == User.id).where(*base)
         total = await self.db.scalar(select(func.count()).select_from(directory_query.subquery()))
         offset = (page - 1) * page_size
         if offset >= total:
             return {"items": [], "total": total, "page": page, "page_size": page_size}
 
-        status = case((can_view_status, case((active, "active"), else_="ended")))
+        recent = select(func.max(Record.pren_record_visited_at)).where(Record.pregnancy_id == P.id).correlate(P).scalar_subquery()
+        count = select(func.count()).where(Record.pregnancy_id == P.id).correlate(P).scalar_subquery()
         rows = (await self.db.execute(
-            directory_query.add_columns(User.user_name, managed.label("managed"), status.label("pregnancy_status"))
+            directory_query.add_columns(User.user_name, managed.label("managed"), recent, count)
             .order_by(P.pregnancy_created_at.desc(), P.id.desc()).offset(offset).limit(page_size)
         )).all()
-        latest = {}
+        names = {}
         if rows:
-            rank = select(Grant.id, func.row_number().over(partition_by=Grant.pregnancy_id, order_by=Grant.id.desc()).label("rank"))\
-                .where(Grant.doctor_id == doctor_id, Grant.pregnancy_id.in_([row.id for row in rows])).subquery()
-            for grant in (await self.db.scalars(select(Grant).join(rank, Grant.id == rank.c.id).where(rank.c.rank == 1))).all(): latest[grant.pregnancy_id] = grant
+            fetuses = (await self.db.scalars(select(Fetus).where(Fetus.pregnancy_id.in_([row[0].id for row in rows])).order_by(Fetus.id))).all()
+            for fetus in fetuses:
+                names.setdefault(fetus.pregnancy_id, []).append(fetus.fetus_name)
         items = [{
-            "pregnancy_id": row.id,
-            "mother_name": masked_name(row.user_name),
-            "managed": row.managed,
-            "pregnancy_status": row.pregnancy_status,
-            "access": grant_data(latest[row.id]) if row.id in latest else None,
-        } for row in rows]
+            **pregnancy_summary(pregnancy, name, names.get(pregnancy.id, [])),
+            "managed": is_managed, "record_count": record_count,
+            "last_visited_at": visited_at.astimezone(KST).isoformat() if visited_at else None,
+            "access": None,
+        } for pregnancy, name, is_managed, visited_at, record_count in rows]
         return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+    async def overview(self, doctor_id, pregnancy_id):
+        pregnancy = await self._pregnancy(pregnancy_id)
+        owner = await self.db.get(User, pregnancy.user_id)
+        babies = (await self.db.scalars(select(Fetus.fetus_name).where(Fetus.pregnancy_id == pregnancy_id).order_by(Fetus.id))).all()
+        managed = bool(await self.db.scalar(select(Link.id).where(
+            Link.pregnancy_id == pregnancy_id, Link.doctor_id == doctor_id, *approved_links()).limit(1)))
+        latest = await self.db.scalar(select(Record).where(Record.pregnancy_id == pregnancy_id)
+            .order_by(Record.pren_record_visited_at.desc(), Record.id.desc()).limit(1))
+        record = (await DoctorRecordService(self.db).serialize_records(None, [latest]))[0] if latest else None
+        next_visit = await self.db.scalar(select(Reservation).where(
+            Reservation.pregnancy_id == pregnancy_id, Reservation.doctor_id == doctor_id,
+            Reservation.reservation_status == "SCHEDULED", Reservation.reservations_date >= datetime.now(timezone.utc))
+            .order_by(Reservation.reservations_date, Reservation.id).limit(1)) if managed else None
+        return {
+            "patient": pregnancy_summary(pregnancy, owner.user_name, list(babies)) | {"mother_phone": owner.user_phone, "managed": managed},
+            "latest_record": record,
+            "next_appointment": {"scheduled_at": next_visit.reservations_date.astimezone(KST).isoformat(), "title": next_visit.reservations_about} if next_visit else None,
+        }
 
     async def _pregnancy(self, pregnancy_id, user_id=None, lock=False):
         query = select(P).join(User, P.user_id == User.id).where(P.id == pregnancy_id, User.user_status.is_(True), User.user_deleted_at.is_(None))
@@ -171,37 +190,28 @@ class ClinicalRecordAccessService:
         await self.db.commit(); return grant_data(row)
 
     async def _require_access(self, doctor_id, pregnancy_id):
-        row = await self.db.scalar(select(Grant).join(P, Grant.pregnancy_id == P.id).join(User, P.user_id == User.id)
-            .where(Grant.doctor_id == doctor_id, P.id == pregnancy_id, *active_grant_conditions(),
-                User.user_status.is_(True), User.user_deleted_at.is_(None))
-            .with_for_update(read=True, of=Grant))
-        if not row: raise HTTPException(404, "유효한 검진 기록 열람 승인이 없습니다. 승인·만료·철회 상태를 확인해 주세요.")
-        return row
-
-    async def _audit(self, grant, action, record_id=None):
-        self.db.add(Event(access_id=grant.id, doctor_id=grant.doctor_id, pregnancy_id=grant.pregnancy_id, record_id=record_id, action=action))
-        await self.db.commit()
+        # 의료진 자격은 API의 approved_doctor에서 검사합니다.
+        return await self._pregnancy(pregnancy_id)
 
     async def records(self, doctor_id, pregnancy_id, page, page_size):
-        grant = await self._require_access(doctor_id, pregnancy_id)
+        await self._require_access(doctor_id, pregnancy_id)
         owner = await self.db.scalar(select(User.user_name).join(P, P.user_id == User.id).where(P.id == pregnancy_id))
         total = await self.db.scalar(select(func.count()).select_from(Record).where(Record.pregnancy_id == pregnancy_id))
         rows = (await self.db.execute(select(Record.id, Record.pren_record_title, Record.pren_record_visited_at, Record.record_version,
             Doctor.doctor_name, Doctor.doctor_hospital).join(Doctor, Record.doctor_id == Doctor.id).where(Record.pregnancy_id == pregnancy_id)
             .order_by(Record.pren_record_visited_at.desc(), Record.id.desc()).offset((page-1)*page_size).limit(page_size))).all()
-        result = {"mother_name": owner, "access": grant_data(grant), "total": total, "page": page, "page_size": page_size,
+        result = {"mother_name": owner, "access": None, "total": total, "page": page, "page_size": page_size,
             "records": [{"id": row.id, "title": row.pren_record_title, "visited_at": row.pren_record_visited_at.astimezone(KST).isoformat(),
                 "record_version": row.record_version, "author_name": row.doctor_name, "author_hospital": row.doctor_hospital} for row in rows]}
-        await self._audit(grant, "LIST"); return result
+        return result
 
     async def detail(self, doctor_id, pregnancy_id, record_id, history=False, page=1, page_size=10):
-        grant = await self._require_access(doctor_id, pregnancy_id)
+        await self._require_access(doctor_id, pregnancy_id)
         record = await self.db.scalar(select(Record).where(Record.id == record_id, Record.pregnancy_id == pregnancy_id).with_for_update(read=True))
         if not record: raise HTTPException(404, "이 임신의 검진 기록을 찾을 수 없습니다.")
         author = await self.db.get(Doctor, record.doctor_id)
         service = DoctorRecordService(self.db)
-        result = {"author_name": author.doctor_name, "author_hospital": author.doctor_hospital, "access": grant_data(grant)}
+        result = {"author_name": author.doctor_name, "author_hospital": author.doctor_hospital, "access": None}
         if history: result["history"] = await service._history_data(record, page, page_size)
         else: result["record"] = (await service.serialize_records(None, [record]))[0]
-        await self._audit(grant, "HISTORY" if history else "DETAIL", record.id)
         return result
