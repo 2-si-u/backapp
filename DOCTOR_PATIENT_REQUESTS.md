@@ -8,7 +8,7 @@
 
 ## DB 변경
 
-`python scripts/migrate_patient_requests.py`
+과거 DB 이관 파일은 정리 전 Git 이력에 보관되어 있습니다. 새 DB의 테이블은 서버 시작 시 ORM으로 생성됩니다. 기존 DB의 컬럼·제약 변경과 데이터 변환은 자동 적용되지 않으므로 해당 도입 시점의 이관 내용을 확인해야 합니다.
 
 - 기존 코드와 코드 만료일: nullable로 변경, 이전 값 보존
 - 승인일: 요청 대기 중에는 null

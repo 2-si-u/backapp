@@ -6,7 +6,7 @@ from app.api.doctor_patient_api import approved_doctor, active_mother, check_mot
 from app.api.doctor_auth_api import check_origin
 from app.schema.doctor_auth_schema import DoctorSessionDTO
 from app.schema.user_schema import UserClaimDTO
-from app.schema.clinical_record_access_schema import AccessRequestCreate, AccessDecision
+from app.schema.clinical_record_access_schema import AccessRequestCreate, AccessDecision, DirectoryPregnancyStatus
 from app.service.clinical_record_access_service import ClinicalRecordAccessService
 
 doctor_router = APIRouter()
@@ -15,9 +15,21 @@ EntityId = Annotated[int, Path(gt=0, le=9223372036854775807)]
 
 
 @doctor_router.get("/directory")
-async def directory(query: str = Query("", max_length=80), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=20),
-                    doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
-    return response(await ClinicalRecordAccessService(db).directory(doctor.id, query, page, page_size))
+async def directory(
+    query: str = Query("", max_length=80),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=20),
+    pregnancy_status: DirectoryPregnancyStatus | None = None,
+    doctor: DoctorSessionDTO = Depends(approved_doctor),
+    db: AsyncSession = Depends(get_postgresql_db),
+):
+    return response(await ClinicalRecordAccessService(db).directory(doctor.id, query, page, page_size, pregnancy_status))
+
+
+@doctor_router.get("/directory/{pregnancy_id}/overview")
+async def overview(pregnancy_id: EntityId, doctor: DoctorSessionDTO = Depends(approved_doctor),
+                   db: AsyncSession = Depends(get_postgresql_db)):
+    return response(await ClinicalRecordAccessService(db).overview(doctor.id, pregnancy_id))
 
 
 @doctor_router.post("/directory/{pregnancy_id}/access-requests")
