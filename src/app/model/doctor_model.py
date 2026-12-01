@@ -1,5 +1,5 @@
 from sqlalchemy import BigInteger, String, Text, Boolean, Identity, ForeignKey, DateTime, Integer, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import synonym, Mapped, mapped_column, relationship
 from datetime import datetime, timedelta, timezone
 
 # PostgreSQL의 Base를 상속받아서 서버가 켜질 때 동기화시킨다.
@@ -30,7 +30,7 @@ class Doctor(Base):
     # 기존 로그인 DTO와의 호환성을 위해 bool을 유지하고 검토 상태를 함께 갱신합니다.
     doctor_review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", server_default="PENDING")
     hospital_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("hospitals.id"))
-    hospital_directory_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("hospital_directory.id"), index=True)
+    hospital_directory_id = synonym("hospital_id")  # 기존 API 입력명 호환, DB에는 hospital_id만 저장
     doctor_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     doctor_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     doctor_rejection_reason: Mapped[str | None] = mapped_column(Text)

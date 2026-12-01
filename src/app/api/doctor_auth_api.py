@@ -69,12 +69,12 @@ async def hospitals(request: Request, query: str = Query(default="", max_length=
         return no_store(JSONResponse(ApiResponseDTO(success=True, message="병원명 또는 주소를 입력해 주세요.", data=[]).model_dump()))
     q = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     statement = select(HospitalDirectory.id, HospitalDirectory.hospital_name, HospitalDirectory.hospital_address,
-        HospitalDirectory.department_name, HospitalDirectory.obgyn_specialist_count).where(HospitalDirectory.is_active).order_by(
+        HospitalDirectory.obgyn_specialist_count).where(HospitalDirectory.is_active).order_by(
         HospitalDirectory.hospital_name, HospitalDirectory.hospital_address, HospitalDirectory.id).limit(30)
     statement = statement.where(or_(HospitalDirectory.hospital_name.ilike(f"%{q}%", escape="\\"), HospitalDirectory.hospital_address.ilike(f"%{q}%", escape="\\")))
     rows = (await db.execute(statement)).all()
     data = [{"id": h.id, "hospital_name": h.hospital_name, "hospital_address": h.hospital_address,
-        "department_name": h.department_name, "obgyn_specialist_count": h.obgyn_specialist_count} for h in rows]
+        "obgyn_specialist_count": h.obgyn_specialist_count} for h in rows]
     return no_store(JSONResponse(ApiResponseDTO(success=True, message="병원 검색", data=data).model_dump()))
 
 

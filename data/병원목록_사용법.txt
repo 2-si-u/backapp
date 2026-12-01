@@ -1,0 +1,39 @@
+병원 목록 공유·백업 (2026-12-01)
+
+CSV: data/hospitals_unified.csv / 현재 DB 2,519행, 13컬럼 / UTF-8 BOM
+ID는 의료진 소속과 연결되므로 수정·재번호 부여하지 마세요.
+빈 칸은 NULL입니다. True/False는 boolean입니다.
+엑셀에서는 데이터 → 텍스트/CSV에서 가져오기 → hospital_phone 열을 텍스트로 선택하세요.
+더블클릭으로 연 뒤 재저장하면 전화번호 등이 변형될 수 있습니다.
+
+실행 위치: backapp 루트. backapp 파이썬 환경을 사용합니다.
+필요 패키지: sqlalchemy, asyncpg, python-dotenv (기존 백엔드 환경에 포함).
+.env의 POSTGRESQL_DATABASE_URL은 각자 DB 주소로 설정하세요. 비밀번호가 들어간 .env는 공유하지 않습니다.
+
+python scripts/hospitals_csv.py check
+  DB 연결 없이 CSV 형식 검사.
+python scripts/hospitals_csv.py import
+  테이블이 없으면 생성하고 CSV 입력. 같은 ID는 갱신, 그 외 기존 행 삭제 없음.
+  다른 병원이 같은 ID를 사용하거나 구형 스키마이면 중단·롤백.
+python scripts/hospitals_csv.py export
+  현재 DB를 기본 CSV에 다시 저장. 다른 위치는 --csv 경로 지정.
+
+테이블 생성 SQL만 필요한 경우: scripts/create_hospitals.sql
+기존 구형 두 테이블이 있는 팀 DB는 단순 import 대신 통합 이관이 필요합니다.
+기존 scripts/migrate_unified_hospitals.py는 당시 검토한 원본 ID 대응표용입니다.
+팀 DB가 당시 원본과 다른지 확인한 뒤 사용해야 합니다.
+
+컬럼
+id: 공통 병원 PK
+hospital_name: 기관명
+hospital_type: 종별
+hospital_address: 주소
+hospital_phone: 전화번호 (문자열, 빈 칸=NULL)
+hospital_latitude: 위도
+hospital_longitude: 경도
+from_delivery_list: 분만 가능 목록에 포함
+from_obgyn_list: 산부인과 목록에 포함 (위 값도 True이면 두 목록 모두)
+hospital_night_service: 분만 목록 출처의 야간 값. 그 외 기관은 NULL. 야간 분만 확정값 아님
+obgyn_specialist_count: 원본 산부인과 전문의 수 (없으면 NULL)
+prenatal_service_status: 산전진료 제공 확인 상태 (현재 UNCONFIRMED)
+is_active: 목록 활성 여부

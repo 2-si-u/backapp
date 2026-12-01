@@ -10,8 +10,10 @@ class HospitalVO(BaseModel):
     hospital_type: HospitalTypeEnum
     hospital_name: str
     hospital_address: str
-    hospital_phone: str
-    hospital_night_service: bool
+    hospital_phone: str | None = None
+    hospital_night_service: bool | None = None
+    from_delivery_list: bool = True
+    from_obgyn_list: bool = False
 
 
 class NestepHospitalVO(BaseModel):
@@ -23,3 +25,7 @@ class NestepHospitalVO(BaseModel):
     hospital_name: str
     hospital_address: str
     hospital_phone: str | None = None
+
+    from_delivery_list: bool = False
+    from_obgyn_list: bool = True
+    hospital_night_service: bool | None = None

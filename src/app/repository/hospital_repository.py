@@ -17,7 +17,7 @@ def nestep_hospitals_query():
     ).exists()
     # EXISTS이므로 같은 기관에 가입 의사가 여러 명이어도 기관은 한 번만 반환합니다.
     return select(HospitalDirectory).where(
-        approved_doctor, HospitalDirectory.is_active.is_(True), HospitalDirectory.department_code == "10",
+        approved_doctor, HospitalDirectory.is_active.is_(True),
         HospitalDirectory.hospital_latitude.between(32, 39),
         HospitalDirectory.hospital_longitude.between(124, 132),
     ).order_by(HospitalDirectory.hospital_name, HospitalDirectory.id)
@@ -29,7 +29,7 @@ class HospitalRepository:
 
     async def get_hospitals(self, hospital_type: HospitalTypeEnum | None = None) -> list[Hospital]:
         # 현재 규모에서는 목록 전체를 전달하고 지도 범위 필터는 프론트에서 처리합니다.
-        statement = select(Hospital).order_by(Hospital.id)
+        statement = select(Hospital).where(Hospital.from_delivery_list.is_(True), Hospital.is_active.is_(True)).order_by(Hospital.id)
         if hospital_type is not None:
             statement = statement.where(Hospital.hospital_type == hospital_type)
 
