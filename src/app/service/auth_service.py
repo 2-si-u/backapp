@@ -27,6 +27,12 @@ TOKEN_BLACKLIST_PREFIX = os.getenv("TOKEN_BLACKLIST_PREFIX")
 SOCIAL_PENDING_PREFIX = "social_pending:"
 SOCIAL_PENDING_EX = 60 * 10  # 10분
 
+# 모바일 앱 소셜 로그인용 임시 저장
+APP_STATE_PREFIX = "app_login_state:"
+APP_STATE_EX = 60 * 10  # 10분
+APP_LOGIN_CODE_PREFIX = "app_login_code:"
+APP_LOGIN_CODE_EX = 60  # 1분
+
 
 # 예외처리
 # 트랜잭션 관리
@@ -104,6 +110,32 @@ class AuthService:
     # 가입이 끝난 뒤 임시 정보 삭제 (1회용)
     async def delete_social_pending(self, pending_token: str) -> None:
         await self.redis_repo.delete(f"{SOCIAL_PENDING_PREFIX}{pending_token}")
+
+
+    # 앱 로그인: 소셜 로그인 시작 시 앱으로 돌아갈 주소를 state 키로 보관 (10분)
+    async def save_app_redirect(self, app_redirect: str) -> str:
+        state = secrets.token_urlsafe(32)
+        await self.redis_repo.set(f"{APP_STATE_PREFIX}{state}", app_redirect, ex=APP_STATE_EX)
+        return state
+
+    # 콜백에서 state로 앱 주소를 꺼냅니다. 한 번 쓰면 삭제되고, 웹 로그인(state 없음)이면 None
+    async def pop_app_redirect(self, state: str | None) -> str | None:
+        if not state:
+            return None
+        return await self.redis_repo.getdel(f"{APP_STATE_PREFIX}{state}")
+
+    # 앱 로그인: 토큰을 URL에 그대로 싣지 않고 1회용 login_code로 바꿔 전달합니다 (1분)
+    async def save_app_login_code(self, tokens: JwtTokenDTO) -> str:
+        login_code = secrets.token_urlsafe(32)
+        await self.redis_repo.set(f"{APP_LOGIN_CODE_PREFIX}{login_code}", tokens.model_dump_json(), ex=APP_LOGIN_CODE_EX)
+        return login_code
+
+    # login_code를 토큰으로 교환합니다. 한 번 쓰면 삭제되고, 없거나 만료되면 None
+    async def pop_app_login_code(self, login_code: str) -> JwtTokenDTO | None:
+        raw = await self.redis_repo.getdel(f"{APP_LOGIN_CODE_PREFIX}{login_code}")
+        if raw is None:
+            return None
+        return JwtTokenDTO.model_validate_json(raw)
 
 
     async def social_login_or_none(self, social_user: SocialLoginRequestDTO) -> JwtTokenDTO | None:

@@ -9,9 +9,19 @@ from app.util.jwt_token_util import parse_token
 # 매 번 로그인이 필요한 페이지들은 토큰 가져와야한다.
 # 토큰을 디코드해서 payload가 필요하다.
 # 한 번에 처리하자!
+# 0. request -> access_token
+# 모바일 앱은 "Authorization: Bearer <토큰>" 헤더로, 웹은 HttpOnly 쿠키로 보냅니다.
+def get_access_token(request: Request) -> str | None:
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        return token.strip()
+    return request.cookies.get("access_token")
+
+
 # 1. request -> access_token -> decode -> user_claims
 def get_current_user(request: Request) -> UserClaimDTO:
-    access_token = request.cookies.get("access_token")
+    access_token = get_access_token(request)
 
     if not access_token:
         raise HTTPException(
@@ -32,7 +42,7 @@ def get_current_user(request: Request) -> UserClaimDTO:
 
 # 2. request -> access_token, refresh_token(JwtTokenDTO)
 def get_tokens(request: Request) -> JwtTokenDTO:
-    access_token = request.cookies.get("access_token")
+    access_token = get_access_token(request)
     refresh_token = request.cookies.get("refresh_token")
 
     if not access_token:
