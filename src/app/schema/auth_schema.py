@@ -41,3 +41,13 @@ class SocialJoinRequestDTO(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# 모바일 앱: 소셜 로그인 후 받은 1회용 login_code를 토큰으로 교환
+class AppTokenRequestDTO(BaseModel):
+    login_code: str
+
+
+# 모바일 앱: 쿠키 대신 본문으로 refresh_token을 보내 access_token 재발급
+class AppRefreshRequestDTO(BaseModel):
+    refresh_token: str

@@ -7,7 +7,7 @@ from app.schema.user_schema import UserCreateDTO, UserClaimDTO, UserUpdateDTO, U
 from app.service.auth_service import AuthService, get_auth_service
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.s3_schema import ImageUploadResponseDTO
-from app.dependency.auth_dependency import get_current_user
+from app.dependency.auth_dependency import get_access_token, get_current_user
 
 
 router = APIRouter()
@@ -22,7 +22,7 @@ async def get_me(
     auth_service: AuthService = Depends(get_auth_service),
 ):
     # ID를 프론트에서 받지 않고 검증한 access_token의 ID로만 조회합니다.
-    if await auth_service.is_blacklisted_token(request.cookies.get("access_token")):
+    if await auth_service.is_blacklisted_token(get_access_token(request)):
         raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
     try:
         user = await user_service.get_user_by_id(claims.id)
