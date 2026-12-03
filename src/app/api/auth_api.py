@@ -1,3 +1,4 @@
+import html
 import os
 from dotenv import load_dotenv
 from fastapi import APIRouter, Query, Depends, Response, HTTPException, Request
@@ -76,7 +77,7 @@ async def google_login_callback(
 ):
     # 앱에서 시작한 로그인이면 state로 앱 주소를 찾습니다. 웹 로그인이면 None
     app_redirect = await auth_service.pop_app_redirect(state)
-    if state and not app_redirect:
+    if auth_service.is_app_state(state) and not app_redirect:
         # 앱 로그인용 state인데 이미 쓰였거나 만료됨 (새로고침, 기록에서 다시 열기 등). 웹으로 착각하지 않습니다.
         return _expired_login_page()
     # 사용자가 동의 화면에서 취소하면 code 없이 error만 전달됨 → 로그인 화면으로 복귀
@@ -157,7 +158,7 @@ async def kakao_login_callback(
 ):
     # 앱에서 시작한 로그인이면 state로 앱 주소를 찾습니다. 웹 로그인이면 None
     app_redirect = await auth_service.pop_app_redirect(state)
-    if state and not app_redirect:
+    if auth_service.is_app_state(state) and not app_redirect:
         # 앱 로그인용 state인데 이미 쓰였거나 만료됨 (새로고침, 기록에서 다시 열기 등). 웹으로 착각하지 않습니다.
         return _expired_login_page()
     if not code:
@@ -240,7 +241,7 @@ async def naver_login_callback(
 ):
     # 앱에서 시작한 로그인이면 state로 앱 주소를 찾습니다. 웹 로그인이면 None
     app_redirect = await auth_service.pop_app_redirect(state)
-    if state and not app_redirect:
+    if auth_service.is_app_state(state) and not app_redirect:
         # 앱 로그인용 state인데 이미 쓰였거나 만료됨 (새로고침, 기록에서 다시 열기 등). 웹으로 착각하지 않습니다.
         return _expired_login_page()
     if not code:
@@ -445,9 +446,26 @@ async def social_join(
     )
 
 
-def _app_return_page(url: str) -> RedirectResponse:
-    # 앱 주소(workspace:// 등)로 바로 이동합니다. 앱이 열리면 login_code / pending_token / error 쿼리로 다음 화면을 정합니다.
-    return RedirectResponse(url, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+def _app_return_page(url: str) -> HTMLResponse:
+    # 앱 주소(workspace:// 등)로 돌아가는 안내 페이지입니다.
+    # 서버 리다이렉트(307)만으로는 일부 Android Chrome 이 앱을 열지 못해 멈추므로,
+    # 페이지가 열리면 JS 로 앱 이동을 시도하고, 막히면 사용자가 버튼을 눌러 앱을 열 수 있게 합니다.
+    # 앱이 열리면 login_code / pending_token / error 쿼리로 다음 화면을 정합니다.
+    safe_url = html.escape(url, quote=True)
+    body = (
+        '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="referrer" content="no-referrer">'
+        '<title>앱으로 돌아가기</title>'
+        '<style>body{font-family:sans-serif;text-align:center;padding:72px 24px;color:#222}'
+        'a{display:inline-block;margin-top:24px;padding:14px 28px;border-radius:999px;'
+        'background:#13CDA6;color:#fff;font-weight:700;text-decoration:none}</style></head>'
+        f'<body data-app-url="{safe_url}"><p>앱으로 돌아가는 중이에요.<br>앱이 열리지 않으면 아래 버튼을 눌러 주세요.</p>'
+        f'<a href="{safe_url}">앱으로 돌아가기</a>'
+        '<script>setTimeout(function(){location.href=document.body.dataset.appUrl},100)</script>'
+        '</body></html>'
+    )
+    return HTMLResponse(body, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 def _expired_login_page() -> HTMLResponse:
