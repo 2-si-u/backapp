@@ -9,7 +9,9 @@ from app.infrastructure.redis import start_redis_client
 from app.infrastructure.s3 import start_s3_client
 import app.model
 from app.api import admin_api, doctor_auth_api, ai_api, auth_api, map_api, prenatal_record_api, user_api, doctor_api, babyshop_api, community_api, pregnancy_api, s3_api
+from app.api.main_api import router as main_router
 from app.api.calender_api import router as calender_router
+from app.api.symptom_api import router as symptom_router
 from app.api.doctor_patient_api import doctor_router, mother_router
 from app.api.doctor_record_api import router as doctor_record_router
 from app.api.doctor_appointment_api import router as doctor_appointment_router
@@ -67,6 +69,8 @@ async def limit_doctor_application(request, call_next):
 def health_check():
     return {"message": "Hello World"}
 
+# 웹 메인 페이지 조회 (GET /main)
+app.include_router(main_router, prefix="/main", tags=["main"])
 app.include_router(ai_api.router, prefix="/ai", tags=["AI"])
 app.include_router(auth_api.router, prefix="/auth", tags=["auth"])
 app.include_router(map_api.router, prefix="/maps", tags=["maps"])
@@ -77,6 +81,7 @@ app.include_router(babyshop_api.router, prefix="/babyshop", tags=["babyshop"])
 app.include_router(community_api.router, prefix="/communities", tags=["communities"])
 app.include_router(pregnancy_api.router, prefix="/pregnancies", tags=["pregnancies"])
 app.include_router(calender_router, prefix="/pregnancies", tags=["calenders"])
+app.include_router(symptom_router, prefix="/pregnancies", tags=["symptoms"])
 app.include_router(s3_api.router, prefix="/s3", tags=["s3"])
 # 일반 회원 OAuth와 별도로 의료진 전용 로그인·콜백을 제공합니다.
 app.include_router(doctor_auth_api.router, prefix="/doctors/auth", tags=["doctor-auth"])
