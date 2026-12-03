@@ -1,6 +1,7 @@
 """의료진 전용 OAuth와 임시 가입·로그인 세션."""
 import hashlib
 import json
+import logging
 import os
 import secrets
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 import httpx
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException
+from redis.exceptions import RedisError
 from app.repository.doctor_repository import DoctorRepository, get_doctor_repository
 from app.repository.redis_repository import RedisRepository, get_redis_repository
 from app.schema.doctor_auth_schema import DoctorSocialIdentityDTO, DoctorSessionDTO
@@ -19,6 +21,7 @@ PENDING_TTL = 600
 SESSION_TTL = 86400
 AUTH_PATH = "/doctors/auth"
 SESSION_COOKIE = "doctor_session"
+logger = logging.getLogger(__name__)
 PENDING_COOKIE = "doctor_pending_token"
 PROVIDERS = {
     "google": ("https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token", "https://openidconnect.googleapis.com/v1/userinfo"),
@@ -149,7 +152,7 @@ class DoctorAuthService:
             raise HTTPException(401, "추가정보 입력 시간이 만료되었습니다. 다시 로그인해 주세요.")
         return DoctorSocialIdentityDTO.model_validate_json(raw)
 
-    async def session(self, token: str | None) -> DoctorSessionDTO:
+    async def session_doctor(self, token: str | None):
         doctor_id = await self.redis.get(redis_key("session", token)) if token else None
         if not doctor_id:
             raise HTTPException(401, "의료진 로그인이 필요합니다.")
@@ -157,6 +160,19 @@ class DoctorAuthService:
         if doctor is None:
             raise HTTPException(401, "의료진 계정을 확인할 수 없습니다.")
         self.ensure_active(doctor)
+        return doctor
+
+    async def withdraw(self, token: str | None) -> None:
+        doctor = await self.session_doctor(token)
+        await self.doctors.mark_withdrawn(doctor.id)
+        try:
+            await self.clear("session", token)
+        except RedisError:
+            # DB에 탈퇴가 반영된 뒤에는 남아 있는 세션도 계정 상태 검사에서 거절됩니다.
+            logger.warning("탈퇴한 의료진의 Redis 세션 키를 삭제하지 못했습니다.")
+
+    async def session(self, token: str | None) -> DoctorSessionDTO:
+        doctor = await self.session_doctor(token)
         status = self.review_status(doctor)
         submitted = getattr(doctor, "doctor_submitted_at", None)
         created = getattr(doctor, "doctor_created_at", None)

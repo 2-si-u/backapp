@@ -7,6 +7,10 @@ class ReservationVO(BaseModel):
 
     reservations_date: datetime
     reservations_about: str
+    reservation_memo: str = ""
+    maternal_memo: str | None = None
+    maternal_place: str | None = None
+    created_by_mother: bool = False
 
     doctor_id: int | None = None
     pregnancy_id: int | None = None

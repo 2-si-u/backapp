@@ -1,5 +1,7 @@
+from datetime import datetime, timezone
+
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import load_only
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
@@ -34,6 +36,14 @@ class DoctorRepository:
     async def find_by_id(self, doctor_id: int) -> Doctor | None:
         result = await self.db.execute(self.login_query().where(Doctor.id == doctor_id))
         return result.scalar_one_or_none()
+
+    async def mark_withdrawn(self, doctor_id: int) -> None:
+        # 기존 의료진 ID를 참조하는 기록을 보존하고 처음 탈퇴한 시각만 남깁니다.
+        await self.db.execute(update(Doctor).where(
+            Doctor.id == doctor_id, Doctor.doctor_status.is_(True),
+            Doctor.doctor_deleted_at.is_(None),
+        ).values(doctor_status=False, doctor_deleted_at=datetime.now(timezone.utc)))
+        await self.db.commit()
 
 
 def get_doctor_repository(db: AsyncSession = Depends(get_postgresql_db)):

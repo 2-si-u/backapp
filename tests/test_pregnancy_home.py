@@ -25,6 +25,7 @@ class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
             find_fetuses=AsyncMock(return_value=[SimpleNamespace(id=1, pregnancy_id=11, fetus_name="첫째", fetus_gender="UNKNOWN"),
                                                 SimpleNamespace(id=2, pregnancy_id=11, fetus_name="둘째", fetus_gender="FEMALE")]),
             counts=AsyncMock(return_value=dict(symptom_records=2, prenatal_records=3, month_schedules=1)),
+            find_considering_end_requests=AsyncMock(return_value=[]),
             upcoming=AsyncMock(return_value=[]))
         self.service = PregnancyHomeService(self.repo)
         self.now = datetime(2026, 11, 29, 12, tzinfo=KST)

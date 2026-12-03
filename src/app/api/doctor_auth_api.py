@@ -129,6 +129,15 @@ async def logout(request: Request, service: DoctorAuthService = Depends(get_doct
     return no_store(response)
 
 
+@router.post("/withdraw")
+async def withdraw(request: Request, service: DoctorAuthService = Depends(get_doctor_auth_service)):
+    check_origin(request)
+    await service.withdraw(request.cookies.get(SESSION_COOKIE))
+    response = JSONResponse(ApiResponseDTO(success=True, message="의료진 회원 탈퇴 완료").model_dump())
+    clear_cookie(response, SESSION_COOKIE)
+    return no_store(response)
+
+
 @router.get("/{provider}")
 async def login(provider: DoctorProviderName, service: DoctorAuthService = Depends(get_doctor_auth_service)):
     url, state = await service.begin(provider)

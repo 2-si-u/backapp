@@ -64,13 +64,19 @@ async def decide(link_id: int, values: CareRequestDecisionDTO, request: Request,
 
 @mother_router.get("/doctors")
 async def doctors(query: str = Query(default="", max_length=100),
-                  user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
+                  user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db),
+                  hospital_id: int | None = Query(default=None, gt=0)):
     q = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     statement = select(Doctor.id, Doctor.doctor_name, Doctor.doctor_hospital).where(
         Doctor.doctor_review_status == "APPROVED", Doctor.doctor_status.is_(True), Doctor.doctor_deleted_at.is_(None))
     if q:
         statement = statement.where(or_(Doctor.doctor_name.ilike(f"%{q}%", escape="\\"), Doctor.doctor_hospital.ilike(f"%{q}%", escape="\\")))
-    rows = (await db.execute(statement.order_by(Doctor.doctor_hospital, Doctor.doctor_name, Doctor.id).limit(30))).all()
+    if hospital_id is not None:
+        statement = statement.where(Doctor.hospital_id == hospital_id)
+    statement = statement.order_by(Doctor.doctor_hospital, Doctor.doctor_name, Doctor.id)
+    if hospital_id is None:
+        statement = statement.limit(30)
+    rows = (await db.execute(statement)).all()
     return response([{"id": d.id, "doctor_name": d.doctor_name, "doctor_hospital": d.doctor_hospital} for d in rows])
 
 
