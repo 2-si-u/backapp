@@ -48,21 +48,29 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_shared_visit_is_visible_without_exposing_doctor_memo(self):
         visit = SimpleNamespace(id=5, reservations_date=future(), reservations_about="공유 방문",
-            maternal_memo="산모 메모", maternal_place=None, reservation_memo="의료진 메모", reservation_version=1)
-        self.repo.find_visits_between.return_value = [(visit, "담당 의사")]
+            maternal_memo="산모 메모", maternal_place=None, reservation_memo="의료진 메모", reservation_version=1,
+            created_by_mother=False)
+        self.repo.find_visits_between.return_value = [(visit, "담당 의사", "검사 병원")]
         self.repo.find_schedules_between.return_value = [schedule()]
         result = await self.service.get_day(7, 11, future().date())
         self.assertEqual({item.id for item in result.schedules}, {-5, 5})
         shared = next(item for item in result.schedules if item.reservation_id)
         self.assertEqual(shared.calender_schedule_memo, "산모 메모")
+        self.assertEqual(shared.doctor_name, "담당 의사")
+        self.assertEqual(shared.doctor_hospital, "검사 병원")
+        self.assertIs(shared.created_by_mother, False)
         self.assertNotIn("의료진 메모", shared.model_dump_json())
 
     async def test_maternal_visit_dispatches_and_cancel_checks_version(self):
         visit = SimpleNamespace(id=5, reservations_date=future(), reservations_about="공유 방문",
-            maternal_memo="메모", maternal_place=None, reservation_version=1, reservation_status="SCHEDULED")
+            maternal_memo="메모", maternal_place="검사 병원", reservation_version=1,
+            reservation_status="SCHEDULED", created_by_mother=True)
         self.repo.add_maternal_visit.return_value = visit
         dto = CalenderScheduleCreateDTO(doctor_id=3, calender_schedule_time=future(), calender_schedule_title="공유 방문")
-        self.assertEqual((await self.service.create(7, 11, dto)).reservation_id, 5)
+        result = await self.service.create(7, 11, dto)
+        self.assertEqual(result.reservation_id, 5)
+        self.assertEqual(result.calender_place, "검사 병원")
+        self.assertIs(result.created_by_mother, True)
         self.repo.add_schedule.assert_not_awaited()
         self.repo.lock_visit.return_value = visit
         with self.assertRaises(HTTPException) as error:

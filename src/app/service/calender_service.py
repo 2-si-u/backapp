@@ -36,13 +36,14 @@ def _kst_date(value: datetime) -> date:
     return value.astimezone(KST).date()
 
 
-def visit_schedule(row, doctor_name=None):
+def visit_schedule(row, doctor_name=None, doctor_hospital=None):
     # 두 테이블의 기본키가 겹쳐도 기존 캘린더 목록에서 구분할 수 있게 합니다.
     return CalenderScheduleResponseDTO(
         id=-row.id, calender_id=None, reservation_id=row.id, version=row.reservation_version,
         calender_schedule_time=row.reservations_date, calender_schedule_title=row.reservations_about,
         calender_schedule_memo=row.maternal_memo, calender_place=row.maternal_place,
-        doctor_name=doctor_name, calender_push=False,
+        doctor_name=doctor_name, doctor_hospital=doctor_hospital,
+        created_by_mother=row.created_by_mother, calender_push=False,
     )
 
 
@@ -114,7 +115,7 @@ class CalenderService:
         personal = await self.repo.find_schedules_between(pregnancy_id, start, end)
         visits = await self.repo.find_visits_between(pregnancy_id, start, end)
         items = [CalenderScheduleResponseDTO.model_validate(row) for row in personal]
-        items.extend(visit_schedule(row, doctor_name) for row, doctor_name in visits)
+        items.extend(visit_schedule(row, doctor_name, hospital) for row, doctor_name, hospital in visits)
         return sorted(items, key=lambda item: (item.calender_schedule_time, item.id))
 
     async def cancel_visit(self, user_id, pregnancy_id, reservation_id, expected_version):

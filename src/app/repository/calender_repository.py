@@ -31,7 +31,8 @@ class CalenderRepository:
 
     async def find_visits_between(self, pregnancy_id, start, end):
         return (await self.db.execute(
-            select(Reservation, Doctor.doctor_name).outerjoin(Doctor, Reservation.doctor_id == Doctor.id)
+            select(Reservation, Doctor.doctor_name, Doctor.doctor_hospital)
+            .outerjoin(Doctor, Reservation.doctor_id == Doctor.id)
             .where(Reservation.pregnancy_id == pregnancy_id, Reservation.reservation_status == "SCHEDULED",
                    Reservation.reservations_date >= start, Reservation.reservations_date < end)
         )).all()

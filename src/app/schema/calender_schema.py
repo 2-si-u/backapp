@@ -73,6 +73,8 @@ class CalenderScheduleResponseDTO(BaseModel):
     calender_id: int | None
     reservation_id: int | None = None
     doctor_name: str | None = None
+    doctor_hospital: str | None = None
+    created_by_mother: bool | None = None
     version: int | None = None
     calender_schedule_time: datetime
     calender_schedule_title: str
