@@ -16,6 +16,11 @@ class UserVO(BaseModel):
     user_created_at: datetime
     user_deleted_at: datetime | None = None
     user_code: str
+    user_profile_image_key: str | None = None
+
+
+class ProfileImageResponseDTO(BaseModel):
+    user_profile_image_url: str
 
 
 # DTO

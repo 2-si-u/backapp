@@ -201,6 +201,36 @@ class DoctorAuthTests(unittest.TestCase):
         self.assertEqual(self.client.post(AUTH_PATH + "/logout", headers={"Origin": "http://localhost:3001"}).status_code, 200)
         self.assertEqual(self.client.get(AUTH_PATH + "/session").status_code, 401)
 
+    def test_withdraw_disables_the_account_and_existing_sessions(self):
+        async def mark_withdrawn(doctor_id):
+            self.assertEqual(doctor_id, self.doctor.id)
+            self.doctor.doctor_status = False
+            self.doctor.doctor_deleted_at = datetime.now(timezone.utc)
+
+        self.repo.mark_withdrawn = AsyncMock(side_effect=mark_withdrawn)
+        self.repo.find_by_provider.return_value = self.doctor
+        origin = {"Origin": "http://localhost:3001"}
+        self.assertEqual(self.client.post(AUTH_PATH + "/withdraw", headers=origin).status_code, 401)
+
+        state, _ = self.start()
+        self.callback(state)
+        token = self.client.cookies.get("doctor_session")
+        other_key = redis_key("session", "other-device")
+        self.redis.values[other_key] = str(self.doctor.id)
+
+        self.assertEqual(self.client.post(AUTH_PATH + "/withdraw",
+            headers={"Origin": "http://untrusted.invalid"}).status_code, 403)
+        self.repo.mark_withdrawn.assert_not_awaited()
+        self.assertEqual(self.client.post(AUTH_PATH + "/withdraw", headers=origin).status_code, 200)
+        self.repo.mark_withdrawn.assert_awaited_once_with(self.doctor.id)
+        self.assertNotIn(redis_key("session", token), self.redis.values)
+        self.assertIsNone(self.client.cookies.get("doctor_session"))
+        previous_session = self.client.get(AUTH_PATH + "/session",
+            headers={"Cookie": "doctor_session=other-device"})
+        self.assertEqual(previous_session.status_code, 403)
+        state, _ = self.start()
+        self.assertIn("error=account_disabled", self.callback(state).headers["location"])
+
     def test_real_exchange_parses_each_provider_response(self):
         client_type = httpx.AsyncClient
         for provider, profile in [

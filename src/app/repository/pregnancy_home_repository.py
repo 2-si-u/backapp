@@ -24,7 +24,7 @@ def schedule_query(pregnancy_id: int):
         select(
             Reservation.id.label("id"), literal("reservation").label("source"),
             Reservation.reservations_about.label("title"), Reservation.reservations_date.label("scheduled_at"),
-            literal(None).label("place"),
+            Reservation.maternal_place.label("place"),
         ).where(Reservation.pregnancy_id == pregnancy_id, Reservation.reservation_status == "SCHEDULED"),
     ).subquery()
 

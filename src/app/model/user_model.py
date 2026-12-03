@@ -31,6 +31,7 @@ class User(Base):
     user_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(KST))  # 가입 일시
     user_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 탈퇴 일시
     user_code: Mapped[str] = mapped_column(String(20), nullable=False)  # 보호자 초대 코드 (자동 랜덤 생성)
+    user_profile_image_key: Mapped[str | None] = mapped_column(String(255), nullable=True)  # S3 객체 경로
 
     # 관계
     # cascade: User가 삭제되면 참조된 테이블을 모두 같이 연쇄삭제

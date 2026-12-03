@@ -36,6 +36,17 @@ def _kst_date(value: datetime) -> date:
     return value.astimezone(KST).date()
 
 
+def visit_schedule(row, doctor_name=None, doctor_hospital=None):
+    # 두 테이블의 기본키가 겹쳐도 기존 캘린더 목록에서 구분할 수 있게 합니다.
+    return CalenderScheduleResponseDTO(
+        id=-row.id, calender_id=None, reservation_id=row.id, version=row.reservation_version,
+        calender_schedule_time=row.reservations_date, calender_schedule_title=row.reservations_about,
+        calender_schedule_memo=row.maternal_memo, calender_place=row.maternal_place,
+        doctor_name=doctor_name, doctor_hospital=doctor_hospital,
+        created_by_mother=row.created_by_mother, calender_push=False,
+    )
+
+
 class CalenderService:
     def __init__(self, repo: CalenderRepository):
         self.repo = repo
@@ -63,8 +74,11 @@ class CalenderService:
     # 1. 일정 등록 (일정 시간의 날짜에 해당하는 캘린더 행을 찾거나 만들어 연결)
     async def create(self, user_id: int, pregnancy_id: int, dto: CalenderScheduleCreateDTO) -> CalenderScheduleResponseDTO:
         await self._get_writable_pregnancy(user_id, pregnancy_id)
+        if dto.doctor_id is not None:
+            row = await self.repo.add_maternal_visit(pregnancy_id, dto.doctor_id, dto)
+            return visit_schedule(row)
         calender = await self.repo.get_or_create_calender(pregnancy_id, _day_start(dto.calender_schedule_time))
-        schedule = await self.repo.add_schedule(calender.id, **dto.model_dump())
+        schedule = await self.repo.add_schedule(calender.id, **dto.model_dump(exclude={"doctor_id"}))
         await self.repo.save(schedule)
         return CalenderScheduleResponseDTO.model_validate(schedule)
 
@@ -97,15 +111,36 @@ class CalenderService:
         await self.repo.save()
 
     # 4. 월별 조회 (일정 + 진료 기록/증상 일지가 있는 날짜)
+    async def schedules_between(self, pregnancy_id, start, end):
+        personal = await self.repo.find_schedules_between(pregnancy_id, start, end)
+        visits = await self.repo.find_visits_between(pregnancy_id, start, end)
+        items = [CalenderScheduleResponseDTO.model_validate(row) for row in personal]
+        items.extend(visit_schedule(row, doctor_name, hospital) for row, doctor_name, hospital in visits)
+        return sorted(items, key=lambda item: (item.calender_schedule_time, item.id))
+
+    async def cancel_visit(self, user_id, pregnancy_id, reservation_id, expected_version):
+        await self._get_writable_pregnancy(user_id, pregnancy_id)
+        row = await self.repo.lock_visit(pregnancy_id, reservation_id)
+        if row is None:
+            raise HTTPException(404, "방문 일정을 찾을 수 없습니다.")
+        if row.reservation_version != expected_version or row.reservation_status != "SCHEDULED":
+            raise HTTPException(409, "일정이 변경됐습니다. 목록을 다시 확인해 주세요.")
+        now = datetime.now(timezone.utc)
+        row.reservation_status = "CANCELLED"
+        row.reservation_cancelled_at = now
+        row.reservation_updated_at = now
+        row.reservation_version += 1
+        await self.repo.save()
+
     async def get_month(self, user_id: int, pregnancy_id: int, year: int, month: int) -> CalenderMonthResponseDTO:
         await self._get_owned_pregnancy(user_id, pregnancy_id)
         start, end = _month_bounds(year, month)
-        schedules = await self.repo.find_schedules_between(pregnancy_id, start, end)
+        schedules = await self.schedules_between(pregnancy_id, start, end)
         prenatal = await self.repo.find_prenatal_records_between(pregnancy_id, start, end)
         symptoms = await self.repo.find_symptom_records_between(pregnancy_id, start, end)
         return CalenderMonthResponseDTO(
             year=year, month=month,
-            schedules=[CalenderScheduleResponseDTO.model_validate(s) for s in schedules],
+            schedules=schedules,
             prenatal_records=[
                 CalenderMonthPrenatalRecordDTO(
                     id=r.id, pren_record_title=r.pren_record_title, date=_kst_date(r.pren_record_visited_at))
@@ -121,12 +156,12 @@ class CalenderService:
     async def get_day(self, user_id: int, pregnancy_id: int, day: date) -> CalenderDayResponseDTO:
         await self._get_owned_pregnancy(user_id, pregnancy_id)
         start, end = _day_bounds(day)
-        schedules = await self.repo.find_schedules_between(pregnancy_id, start, end)
+        schedules = await self.schedules_between(pregnancy_id, start, end)
         prenatal = await self.repo.find_prenatal_records_between(pregnancy_id, start, end)
         symptoms = await self.repo.find_symptom_records_between(pregnancy_id, start, end)
         return CalenderDayResponseDTO(
             date=day,
-            schedules=[CalenderScheduleResponseDTO.model_validate(s) for s in schedules],
+            schedules=schedules,
             prenatal_records=[CalenderPrenatalRecordDTO.model_validate(r) for r in prenatal],
             symptom_records=[
                 CalenderSymptomRecordDTO(id=r.id, symptoms=names) for r, names in symptoms

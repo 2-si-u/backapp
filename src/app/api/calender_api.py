@@ -1,6 +1,8 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, Path, Query, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
+from app.api.doctor_patient_api import check_mother_origin, active_mother
+from app.schema.doctor_appointment_schema import AppointmentCancel
 
 from app.dependency.auth_dependency import get_current_user
 from app.schema.calender_schema import (
@@ -51,11 +53,14 @@ async def get_calender_day(
 )
 async def create_calender_schedule(
     dto: CalenderScheduleCreateDTO,
+    request: Request,
     pregnancy_id: int = Path(gt=0),
     claims: UserClaimDTO = Depends(get_current_user),
     service: CalenderService = Depends(get_calender_service),
 ):
     # pregnancy_id 소유권은 검증된 토큰의 ID로 확인합니다.
+    if dto.doctor_id is not None and not request.headers.get("authorization"):
+        check_mother_origin(request)
     result = await service.create(claims.id, pregnancy_id, dto)
     return ApiResponseDTO(success=True, message="일정 등록 성공", data=result)
 
@@ -81,3 +86,12 @@ async def delete_calender_schedule(
 ):
     await service.delete(claims.id, pregnancy_id, schedule_id)
     return ApiResponseDTO(success=True, message="일정 삭제 성공")
+
+
+@router.post("/{pregnancy_id}/calenders/visits/{reservation_id}/cancel", response_model=ApiResponseDTO)
+async def cancel_maternal_visit(pregnancy_id: int, reservation_id: int, values: AppointmentCancel, request: Request,
+                               claims: UserClaimDTO = Depends(active_mother),
+                               service: CalenderService = Depends(get_calender_service)):
+    check_mother_origin(request)
+    await service.cancel_visit(claims.id, pregnancy_id, reservation_id, values.expected_version)
+    return ApiResponseDTO(success=True, message="방문 일정 취소 성공")
