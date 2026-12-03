@@ -194,6 +194,7 @@ npx expo start --dev-client -c  # B. 개발 빌드 사용자 (둘 중 하나만 
 
    ```powershell
    npx expo start --go -c
+   npx expo start -c --tunnel
    ```
 
    (그냥 시작했다면 터미널에서 `s` 키를 눌러 Expo Go 모드로 전환할 수 있습니다.)
