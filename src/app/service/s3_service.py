@@ -10,7 +10,9 @@ from app.schema.s3_schema import ImageUploadResponseDTO, FileUploadResponseDTO
 
 import uuid
 import urllib
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 
 load_dotenv()
 
@@ -22,6 +24,36 @@ class S3Service:
 
     def __init__(self, s3_client: BaseClient):
         self.s3_client = s3_client
+
+    async def upload_user_profile(self, user_id: int, file: UploadFile) -> str:
+        # 실제 이미지를 검증하고 화면에 필요한 크기로 다시 인코딩합니다.
+        limit = 5 * 1024 * 1024
+        data = await file.read(limit + 1)
+        if len(data) > limit:
+            raise HTTPException(413, "프로필 사진은 5MB까지 올릴 수 있어요.")
+        image = await run_in_threadpool(self._prepare_profile_image, data)
+
+        # 원본 파일명 대신 회원 ID와 UUID로 객체 경로를 만듭니다.
+        key = f"profiles/users/{user_id}/{uuid.uuid4()}.webp"
+        await self.s3_client.upload_fileobj(
+            image, AWS_S3_BUCKET, key, ExtraArgs={"ContentType": "image/webp"}
+        )
+        return key
+
+    @staticmethod
+    def _prepare_profile_image(data: bytes) -> io.BytesIO:
+        try:
+            with Image.open(io.BytesIO(data)) as source:
+                if source.format not in {"JPEG", "PNG", "WEBP"} or source.width * source.height > 20_000_000:
+                    raise ValueError("Unsupported image")
+                image = ImageOps.exif_transpose(source).convert("RGBA")
+                image.thumbnail((512, 512))
+                buffer = io.BytesIO()
+                image.save(buffer, format="WEBP", quality=88)
+                buffer.seek(0)
+                return buffer
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:
+            raise HTTPException(422, "JPG·PNG·WEBP 형식의 정상적인 이미지를 선택해 주세요.") from error
 
     # 1. 업로드 프로필 이미지 + 썸네일
     async def upload_image_with_thumbnail(

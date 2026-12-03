@@ -8,9 +8,11 @@ from app.service.auth_service import AuthService, get_auth_service
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.s3_schema import ImageUploadResponseDTO
 from app.dependency.auth_dependency import get_access_token, get_current_user
+from app.api.my_page_api import router as my_page_router
 
 
 router = APIRouter()
+router.include_router(my_page_router)
 
 
 @router.get("/me", response_model=ApiResponseDTO[UserResponseDTO])

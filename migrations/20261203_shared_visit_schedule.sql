@@ -1,0 +1,4 @@
+ALTER TABLE reservations
+    ADD COLUMN IF NOT EXISTS maternal_memo TEXT,
+    ADD COLUMN IF NOT EXISTS maternal_place TEXT,
+    ADD COLUMN IF NOT EXISTS created_by_mother BOOLEAN NOT NULL DEFAULT FALSE;

@@ -17,6 +17,9 @@ def appointment_data(row):
     return {"id": row.id, "pregnancy_id": row.pregnancy_id,
         "scheduled_at": row.reservations_date.astimezone(KST).isoformat(),
         "title": row.reservations_about, "memo": row.reservation_memo,
+        "maternal_memo": getattr(row, "maternal_memo", None),
+        "maternal_place": getattr(row, "maternal_place", None),
+        "created_by_mother": getattr(row, "created_by_mother", False),
         "status": row.reservation_status, "version": row.reservation_version,
         "updated_at": row.reservation_updated_at.isoformat(),
         "cancelled_at": row.reservation_cancelled_at.isoformat() if row.reservation_cancelled_at else None}
@@ -73,9 +76,10 @@ class DoctorAppointmentService:
             row.reservation_status = "CANCELLED"
             row.reservation_cancelled_at = datetime.now(timezone.utc)
         else:
-            require_future(values.scheduled_at)
-            row.reservations_date = values.scheduled_at
-            row.reservations_about = values.title
+            if not getattr(row, "created_by_mother", False):
+                require_future(values.scheduled_at)
+                row.reservations_date = values.scheduled_at
+                row.reservations_about = values.title
             row.reservation_memo = values.memo
         row.reservation_version += 1
         row.reservation_updated_at = datetime.now(timezone.utc)

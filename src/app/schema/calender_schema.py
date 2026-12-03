@@ -40,11 +40,12 @@ def _validate_future_time(value: datetime | None) -> datetime | None:
 # 1. 일정 등록 (pregnancy_id는 받지 않고 로그인한 회원의 임신 정보로 서버에서 지정,
 #    일정 시간의 날짜(KST)에 해당하는 캘린더 행은 서버가 찾거나 만든다)
 class CalenderScheduleCreateDTO(BaseModel):
+    doctor_id: int | None = Field(default=None, gt=0)
     calender_schedule_time: datetime
     calender_schedule_title: str = Field(min_length=1, max_length=100)
-    calender_schedule_memo: str | None = None
-    calender_place: str | None = None
-    calender_push: bool = False  # True면 하루 전 18시, 1시간 전 두 번 알람
+    calender_schedule_memo: str | None = Field(default=None, max_length=2000)
+    calender_place: str | None = Field(default=None, max_length=200)
+    calender_push: bool = False
 
     @field_validator("calender_schedule_time")
     @classmethod
@@ -69,7 +70,10 @@ class CalenderScheduleUpdateDTO(BaseModel):
 # 3. 일정 응답
 class CalenderScheduleResponseDTO(BaseModel):
     id: int
-    calender_id: int
+    calender_id: int | None
+    reservation_id: int | None = None
+    doctor_name: str | None = None
+    version: int | None = None
     calender_schedule_time: datetime
     calender_schedule_title: str
     calender_schedule_memo: str | None = None

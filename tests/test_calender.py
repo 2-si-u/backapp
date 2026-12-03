@@ -37,11 +37,39 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
             delete_schedule=AsyncMock(),
             delete_calender_if_empty=AsyncMock(),
             find_schedules_between=AsyncMock(return_value=[]),
+            find_visits_between=AsyncMock(return_value=[]),
+            lock_visit=AsyncMock(),
+            add_maternal_visit=AsyncMock(),
             find_prenatal_records_between=AsyncMock(return_value=[]),
             find_symptom_records_between=AsyncMock(return_value=[]),
             save=AsyncMock(),
         )
         self.service = CalenderService(self.repo)
+
+    async def test_shared_visit_is_visible_without_exposing_doctor_memo(self):
+        visit = SimpleNamespace(id=5, reservations_date=future(), reservations_about="공유 방문",
+            maternal_memo="산모 메모", maternal_place=None, reservation_memo="의료진 메모", reservation_version=1)
+        self.repo.find_visits_between.return_value = [(visit, "담당 의사")]
+        self.repo.find_schedules_between.return_value = [schedule()]
+        result = await self.service.get_day(7, 11, future().date())
+        self.assertEqual({item.id for item in result.schedules}, {-5, 5})
+        shared = next(item for item in result.schedules if item.reservation_id)
+        self.assertEqual(shared.calender_schedule_memo, "산모 메모")
+        self.assertNotIn("의료진 메모", shared.model_dump_json())
+
+    async def test_maternal_visit_dispatches_and_cancel_checks_version(self):
+        visit = SimpleNamespace(id=5, reservations_date=future(), reservations_about="공유 방문",
+            maternal_memo="메모", maternal_place=None, reservation_version=1, reservation_status="SCHEDULED")
+        self.repo.add_maternal_visit.return_value = visit
+        dto = CalenderScheduleCreateDTO(doctor_id=3, calender_schedule_time=future(), calender_schedule_title="공유 방문")
+        self.assertEqual((await self.service.create(7, 11, dto)).reservation_id, 5)
+        self.repo.add_schedule.assert_not_awaited()
+        self.repo.lock_visit.return_value = visit
+        with self.assertRaises(HTTPException) as error:
+            await self.service.cancel_visit(7, 11, 5, 2)
+        self.assertEqual(error.exception.status_code, 409)
+        await self.service.cancel_visit(7, 11, 5, 1)
+        self.assertEqual((visit.reservation_status, visit.reservation_version), ("CANCELLED", 2))
 
     async def test_other_users_pregnancy_is_404_and_nothing_is_read(self):
         self.repo.find_owned_pregnancy.return_value = None
