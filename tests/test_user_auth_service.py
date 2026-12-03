@@ -1,6 +1,7 @@
 """머지 후 일반 회원 로그인 서비스 연결과 가입 동의 검사를 확인합니다. DB 변경 없음."""
 import asyncio
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -15,13 +16,15 @@ from app.service.user_service import UserService
 class UserAuthServiceTests(unittest.TestCase):
     def setUp(self):
         self.repo = SimpleNamespace(find_user_by_email_and_provider=AsyncMock(return_value=None),
+                                    exists_user_by_code=AsyncMock(return_value=False),
                                     create_user=AsyncMock(return_value=UserClaimDTO(id=1, user_provider=UserProvider.GOOGLE)))
         self.users = UserService(self.repo)
         self.redis = SimpleNamespace(set=AsyncMock())
         self.auth = AuthService(self.redis, self.users)
         self.identity = SocialLoginRequestDTO(user_email="test@example.invalid", user_provider=UserProvider.GOOGLE, user_provider_id="provider-1")
         self.new_user = UserCreateDTO(user_email="test@example.invalid", user_provider=UserProvider.GOOGLE,
-            user_provider_id="provider-1", user_name="검사 계정", user_nickname="검사", user_phone="01000000000")
+            user_provider_id="provider-1", user_name="검사 계정", user_nickname="검사", user_phone="01000000000",
+            user_birth=datetime(1995, 1, 1, tzinfo=timezone.utc))
 
     def test_new_social_login_returns_none_via_real_user_service(self):
         self.assertIsNone(asyncio.run(self.auth.social_login_or_none(self.identity)))
@@ -48,10 +51,11 @@ class UserAuthServiceTests(unittest.TestCase):
     def test_valid_consent_reaches_transactional_user_creation(self):
         result = asyncio.run(self.users.join(self.new_user, True, True))
         self.assertEqual(result.id, 1)
-        args = self.repo.create_user.await_args.args
-        self.assertEqual(args[0], self.new_user)
-        self.assertIn("agree_terms_version", args[1])
-        self.assertIn("agree_health_data_version", args[1])
+        user, code, agreements = self.repo.create_user.await_args.args
+        self.assertEqual(user, self.new_user)
+        self.assertRegex(code, r"^[A-Z0-9]{6}-[A-Z0-9]{6}$")
+        self.assertIn("agree_terms_version", agreements)
+        self.assertIn("agree_health_data_version", agreements)
 
 
 if __name__ == "__main__":

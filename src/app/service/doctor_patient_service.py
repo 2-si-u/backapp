@@ -46,6 +46,8 @@ class DoctorPatientService:
                 requests.append({"id": link.id, "pregnancy_id": link.pregnancy_id, "doctor_id": doctor.id,
                     "doctor_name": doctor.doctor_name, "doctor_hospital": doctor.doctor_hospital,
                     "status": link.preg_care_link_request_status,
+                    "doctor_available": bool(doctor.doctor_status and doctor.doctor_deleted_at is None
+                                             and doctor.doctor_review_status == "APPROVED"),
                     "requested_at": link.preg_care_link_requested_at.isoformat(),
                     "approved_at": link.preg_care_link_approved_at.isoformat() if link.preg_care_link_approved_at else None})
         return {"pregnancies": [{"id": p.id, "baby_names": names.get(p.id, []),
