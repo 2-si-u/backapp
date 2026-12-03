@@ -9,6 +9,7 @@ from app.infrastructure.redis import start_redis_client
 from app.infrastructure.s3 import start_s3_client
 import app.model
 from app.api import admin_api, doctor_auth_api, ai_api, auth_api, map_api, prenatal_record_api, user_api, doctor_api, babyshop_api, community_api, pregnancy_api, s3_api
+from app.api.main_api import router as main_router
 from app.api.calender_api import router as calender_router
 from app.api.symptom_api import router as symptom_router
 from app.api.doctor_patient_api import doctor_router, mother_router
@@ -68,6 +69,8 @@ async def limit_doctor_application(request, call_next):
 def health_check():
     return {"message": "Hello World"}
 
+# 웹 메인 페이지 조회 (GET /main)
+app.include_router(main_router, prefix="/main", tags=["main"])
 app.include_router(ai_api.router, prefix="/ai", tags=["AI"])
 app.include_router(auth_api.router, prefix="/auth", tags=["auth"])
 app.include_router(map_api.router, prefix="/maps", tags=["maps"])
