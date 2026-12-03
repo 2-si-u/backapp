@@ -1,5 +1,7 @@
 """모바일 앱 소셜 로그인(state·login_code·Bearer) 회귀 검사. 실제 OAuth 서버, Redis, DB는 사용하지 않습니다."""
 import asyncio
+import html
+import re
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -21,8 +23,10 @@ APP_REDIRECT = "workspace:///"
 
 
 def app_location(response):
-    """앱으로 이동하는 주소(앱 주소)를 꺼냅니다."""
-    return response.headers['location']
+    """앱으로 돌아가는 안내 페이지에 담긴 앱 주소를 꺼냅니다."""
+    # TestClient 응답은 text, 핸들러가 바로 돌려준 응답은 body 로 본문을 읽습니다.
+    page = response.text if hasattr(response, 'text') else response.body.decode()
+    return html.unescape(re.search(r'data-app-url="([^"]*)"', page).group(1))
 
 
 class MemoryRedis:
@@ -98,6 +102,11 @@ class AppLoginTests(unittest.TestCase):
 
     def test_cancelled_web_login_returns_to_front(self):
         response = self.client.get('/auth/kakao/callback', follow_redirects=False)
+        self.assertEqual(response.headers['location'], 'http://localhost:3000/login')
+
+    def test_provider_made_state_is_treated_as_web_login(self):
+        # 네이버는 웹 로그인에도 자체 state 를 돌려줍니다. 앱 state(app. 접두사)가 아니면 웹 로그인으로 처리합니다.
+        response = self.client.get('/auth/kakao/callback', params={'state': 'naver-made-state'}, follow_redirects=False)
         self.assertEqual(response.headers['location'], 'http://localhost:3000/login')
 
     def test_used_state_is_not_treated_as_web_login(self):

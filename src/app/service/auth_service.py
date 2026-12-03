@@ -30,6 +30,9 @@ SOCIAL_PENDING_EX = 60 * 10  # 10분
 # 모바일 앱 소셜 로그인용 임시 저장
 APP_STATE_PREFIX = "app_login_state:"
 APP_STATE_EX = 60 * 10  # 10분
+# 앱 로그인용 state 는 이 접두사로 시작합니다. 네이버는 웹 로그인에도 자체 state 값을 돌려주므로,
+# 접두사로 앱 로그인 state 와 구분합니다.
+APP_STATE_VALUE_PREFIX = "app."
 APP_LOGIN_CODE_PREFIX = "app_login_code:"
 APP_LOGIN_CODE_EX = 60  # 1분
 
@@ -114,9 +117,14 @@ class AuthService:
 
     # 앱 로그인: 소셜 로그인 시작 시 앱으로 돌아갈 주소를 state 키로 보관 (10분)
     async def save_app_redirect(self, app_redirect: str) -> str:
-        state = secrets.token_urlsafe(32)
+        state = f"{APP_STATE_VALUE_PREFIX}{secrets.token_urlsafe(32)}"
         await self.redis_repo.set(f"{APP_STATE_PREFIX}{state}", app_redirect, ex=APP_STATE_EX)
         return state
+
+    # 앱 로그인에서 만든 state 인지 확인합니다. (웹 로그인에서 소셜 서비스가 만든 state 는 False)
+    @staticmethod
+    def is_app_state(state: str | None) -> bool:
+        return bool(state) and state.startswith(APP_STATE_VALUE_PREFIX)
 
     # 콜백에서 state로 앱 주소를 꺼냅니다. 한 번 쓰면 삭제되고, 웹 로그인(state 없음)이면 None
     async def pop_app_redirect(self, state: str | None) -> str | None:
