@@ -33,6 +33,11 @@ async def active_mother(request: Request, user: UserClaimDTO = Depends(get_curre
 
 
 def check_mother_origin(request):
+    # 모바일 앱은 Bearer 토큰으로 인증합니다. 브라우저가 자동으로 붙이지 않는 헤더라 CSRF 대상이 아니고,
+    # 앱 요청에는 Origin 헤더도 없으므로 이 검사를 건너뜁니다.
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        return
     frontend = urlsplit(os.getenv("FRONTEND_URL", "http://localhost:3000"))
     if request.headers.get("origin") != f"{frontend.scheme}://{frontend.netloc}":
         raise HTTPException(403, "허용되지 않은 요청입니다.")
