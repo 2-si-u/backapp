@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from sqlalchemy import text
 from app.infrastructure.hospital_csv_data import seed_hospitals_if_empty
+from app.infrastructure.dummy_data import seed_dummy_data_if_empty
 from app.security.cors import setup_cors
 from app.security.security_headers import set_up_security
 from contextlib import asynccontextmanager
@@ -29,6 +30,14 @@ async def lifespan(app: FastAPI):
         seeded = await seed_hospitals_if_empty(conn)
         if seeded:
             print(f"병원 초기 데이터 입력 완료: {seeded:,}행")
+        # 더미 데이터는 실패해도 서버 시작을 막지 않는다 (savepoint 로 그 부분만 롤백).
+        try:
+            async with conn.begin_nested():
+                dummy_users, dummy_posts = await seed_dummy_data_if_empty(conn)
+            if dummy_users:
+                print(f"더미 데이터 입력 완료: 회원 {dummy_users}명, 게시글 {dummy_posts}개")
+        except Exception as e:
+            print(f"더미 데이터 입력 건너뜀 (마이그레이션 적용 여부를 확인하세요): {e.__class__.__name__}: {str(e).splitlines()[0]}")
         print("PostgreSQL 연결 성공!")
 
     async with start_redis_client(app):

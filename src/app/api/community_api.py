@@ -4,7 +4,16 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query, Request, Response, HTTPException, status
 
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.dependency.auth_dependency import get_current_user
+from app.enum.post_enum import PostReportReason, PostStatus
+from app.infrastructure.postgresql import get_postgresql_db
+from app.model.post_model import Post
+from app.model.post_report_model import PostReport
 from app.schema.comment_schema import CommentCreateDTO, CommentItemDTO
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.post_schema import (
@@ -208,3 +217,31 @@ async def vote(
     service: CommunityService = Depends(get_community_service),
 ):
     return ApiResponseDTO(success=True, message="투표 성공", data=await service.vote(post_id, user.id, dto.option_indexes))
+
+
+class PostReportCreateDTO(BaseModel):
+    reason: PostReportReason
+    note: str = Field(default="", max_length=500)
+
+
+# 게시글 신고 (회원당 게시글 1회)
+# POST /communities/posts/{post_id}/reports
+@router.post("/posts/{post_id}/reports", summary="게시글 신고", response_model=ApiResponseDTO, status_code=status.HTTP_201_CREATED)
+async def report_post(
+    post_id: int,
+    dto: PostReportCreateDTO,
+    user: UserClaimDTO = Depends(get_current_user),
+    db: AsyncSession = Depends(get_postgresql_db),
+):
+    post = await db.scalar(select(Post).where(Post.id == post_id))
+    if post is None or post.post_status == PostStatus.DELETED.value:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "게시글을 찾을 수 없습니다.")
+    if post.user_id == user.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "내 게시글은 신고할 수 없습니다.")
+    db.add(PostReport(post_id=post_id, reporter_id=user.id, report_reason=dto.reason.value, report_note=dto.note.strip()))
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "이미 신고한 게시글입니다.")
+    return ApiResponseDTO(success=True, message="신고가 접수되었습니다.", data=None)

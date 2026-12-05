@@ -25,6 +25,8 @@ from .hospital_directory_model import HospitalDirectory
 from .reservation_model import Reservation
 from .order_model import Order
 from .product_model import Product
+from .post_report_model import PostReport
+from .user_notification_model import UserNotification
 from .post_extra_model import (
     PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
 )
