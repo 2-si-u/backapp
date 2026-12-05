@@ -20,3 +20,11 @@ class PostCategory(str, Enum):
     NEIGHBORHOOD = "NEIGHBORHOOD"
     HEALTH = "HEALTH"
     LIVELIHOOD = "LIVELIHOOD"
+
+# 게시글 신고 분류
+class PostReportReason(str, Enum):
+    MEDICAL_MISINFO = "MEDICAL_MISINFO"  # 의학적 허위정보
+    ADVERTISING = "ADVERTISING"          # 광고 · 홍보
+    ABUSE = "ABUSE"                      # 비방 · 혐오
+    PRIVACY = "PRIVACY"                  # 개인정보 노출
+    ETC = "ETC"                          # 기타

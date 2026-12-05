@@ -9,6 +9,11 @@ from app.schema.common_schema import ApiResponseDTO
 from app.schema.s3_schema import ImageUploadResponseDTO
 from app.dependency.auth_dependency import get_access_token, get_current_user
 from app.api.my_page_api import router as my_page_router
+from datetime import datetime, timezone
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.infrastructure.postgresql import get_postgresql_db
+from app.model.user_notification_model import UserNotification
 
 
 router = APIRouter()
@@ -68,3 +73,62 @@ async def check_nickname(
         message=message,
         data=result
     )
+
+
+
+# 내 알림함 (최근 30개 + 안 읽은 수)
+# GET /users/me/notifications
+@router.get("/me/notifications", summary="내 알림 목록", response_model=ApiResponseDTO)
+async def my_notifications(user: UserClaimDTO = Depends(get_current_user), db: AsyncSession = Depends(get_postgresql_db)):
+    N = UserNotification
+    rows = (await db.execute(select(N).where(N.user_id == user.id).order_by(N.created_at.desc(), N.id.desc()).limit(30))).scalars().all()
+    unread = await db.scalar(select(func.count()).select_from(N).where(N.user_id == user.id, N.read_at.is_(None)))
+    return ApiResponseDTO(success=True, message="알림 조회 성공", data={
+        "unread_count": unread,
+        "items": [{"id": n.id, "type": n.notification_type, "title": n.title, "body": n.body, "link": n.link,
+            "created_at": n.created_at.isoformat(), "read": n.read_at is not None} for n in rows]})
+
+
+# 알림 읽음 처리 (id 생략 시 전체)
+# POST /users/me/notifications/read
+@router.post("/me/notifications/read", summary="알림 읽음 처리", response_model=ApiResponseDTO)
+async def read_notifications(ids: list[int] | None = None, user: UserClaimDTO = Depends(get_current_user),
+                             db: AsyncSession = Depends(get_postgresql_db)):
+    N = UserNotification
+    conditions = [N.user_id == user.id, N.read_at.is_(None)]
+    if ids:
+        conditions.append(N.id.in_(ids[:100]))
+    result = await db.execute(update(N).where(*conditions).values(read_at=datetime.now(timezone.utc)))
+    await db.commit()
+    return ApiResponseDTO(success=True, message="알림 읽음 처리 완료", data={"updated": result.rowcount})
+
+
+# 내가 쓴 글 (게시중 + 블라인드). 블라인드 글은 최근 처리 사유를 함께 돌려준다.
+# GET /users/me/posts
+@router.get("/me/posts", summary="내가 쓴 글 목록", response_model=ApiResponseDTO)
+async def my_posts(page: int = Query(1, ge=1), size: int = Query(10, ge=1, le=50),
+                   user: UserClaimDTO = Depends(get_current_user), db: AsyncSession = Depends(get_postgresql_db)):
+    from app.model.post_model import Post
+    from app.model.post_report_model import PostReport as R
+    from app.repository.community_repository import _comment_count, _view_count
+    where = [Post.user_id == user.id, Post.post_status.in_(("POSTING", "BLOCKED"))]
+    total = await db.scalar(select(func.count()).select_from(Post).where(*where))
+    blocked = await db.scalar(select(func.count()).select_from(Post).where(Post.user_id == user.id, Post.post_status == "BLOCKED"))
+    rows = (await db.execute(select(Post, _comment_count(), _view_count()).where(*where)
+        .order_by(Post.post_created_at.desc(), Post.id.desc()).offset((page - 1) * size).limit(size))).all()
+    reasons = {}
+    blocked_ids = [p.id for p, _, _ in rows if p.post_status == "BLOCKED"]
+    if blocked_ids:
+        for r in (await db.execute(select(R.post_id, R.handled_reason, R.handled_at).where(
+                R.post_id.in_(blocked_ids), R.handled_action == "BLOCK", R.reverted_at.is_(None))
+                .order_by(R.handled_at))).all():
+            reasons[r.post_id] = r  # 같은 글은 가장 최근 처리로 덮는다
+    items = []
+    for post, comments, views in rows:
+        r = reasons.get(post.id)
+        items.append({"id": post.id, "title": post.post_title, "category": post.post_category, "status": post.post_status,
+            "created_at": post.post_created_at.isoformat(), "likes": post.post_like, "comments": comments, "views": views,
+            "blocked_reason": r.handled_reason if r else None,
+            "blocked_at": r.handled_at.isoformat() if r and r.handled_at else None})
+    return ApiResponseDTO(success=True, message="내가 쓴 글 조회 성공",
+        data={"items": items, "total": total, "blocked_count": blocked, "page": page, "size": size})
