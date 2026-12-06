@@ -14,6 +14,7 @@ from app.model.reservation_model import Reservation
 from app.model.prenatal_record_revision_model import PrenatalRecordRevision as Revision
 from app.config.record_snapshots import record_snapshot, snapshot_changes
 from app.model.risk_analysis_model import RiskPredictionRun, RiskReviewNote
+from app.service.appointment_notification_service import add_appointment_notification, deliver_appointment_push
 from app.service.doctor_patient_service import pregnancy_active, KST
 
 
@@ -75,8 +76,8 @@ class DoctorRecordService:
             raise HTTPException(409, "종료된 임신은 읽기 전용입니다.")
         return pregnancy
 
-    async def create(self, doctor_id, pregnancy_id, values):
-        await self.require_care(doctor_id, pregnancy_id, write=True)
+    async def create(self, doctor_id, pregnancy_id, values, background=None):
+        pregnancy = await self.require_care(doctor_id, pregnancy_id, write=True)
         key = str(values.submission_key)
         payload = values.model_dump(mode="json", exclude={"submission_key", "next_appointment"})
         if values.next_appointment is not None:
@@ -99,6 +100,7 @@ class DoctorRecordService:
             pren_record_examination_notes=values.notes, pren_record_test_results=values.test_results,
             feature_schema_version=FEATURE_SCHEMA_VERSION, feature_values=values.features, submission_key=key, payload_hash=fingerprint)
         self.db.add(record)
+        notice = None
         try:
             await self.db.flush()
             self.db.add(Revision(prenatal_record_id=record.id, record_version=1, doctor_id=doctor_id,
@@ -118,10 +120,13 @@ class DoctorRecordService:
                     reservation_memo=appointment.memo, submission_key=key,
                     payload_hash=appointment_fingerprint(appointment),
                 ))
+                notice = add_appointment_notification(self.db, pregnancy, appointment.scheduled_at)
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
             raise HTTPException(409, "저장 요청이 이미 처리됐습니다. 기록 목록을 확인해 주세요.") from None
+        if notice is not None and background is not None:
+            background.add_task(deliver_appointment_push, notice.user_id, notice.id)
         return {"id": record.id, "prediction_status": "NOT_CONFIGURED"}
 
     async def records(self, doctor_id, pregnancy_id):
