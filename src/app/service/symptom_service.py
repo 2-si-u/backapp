@@ -106,6 +106,27 @@ class SymptomService:
         await self.repo.save()
         return self._to_response(record, symptom_types)
 
+    # 2-1. 지정한 날짜(기록 ID)의 증상 기록 수정 (기록 날짜는 바꾸지 않고 내용만 고친다)
+    async def update_record(self, user_id: int, pregnancy_id: int, record_id: int,
+                            dto: SymptomTodaySaveDTO) -> SymptomRecordResponseDTO:
+        pregnancy = await self._get_owned_pregnancy(user_id, pregnancy_id)
+        if not self._is_writable(pregnancy):
+            raise HTTPException(status_code=409, detail="종료된 임신의 증상 기록은 수정할 수 없습니다.")
+        record = await self.repo.find_record(pregnancy_id, record_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="증상 기록을 찾을 수 없습니다.")
+        record = await self.repo.update_record(
+            record,
+            preg_record_memo=dto.memo,
+            preg_record_condition=dto.condition.value,
+            preg_record_survey_version=SURVEY_VERSION,
+            preg_record_survey_answers=dump_survey_answers(dto.intensities),
+        )
+        symptom_types = [s.value for s in dto.symptoms]
+        await self.repo.replace_symptoms(record.id, symptom_types)
+        await self.repo.save()
+        return self._to_response(record, symptom_types)
+
     # 3. 증상 목록 조회 (최신순, 기간·증상 필터, 페이지 단위로 이어 불러오기)
     async def list_records(self, user_id: int, pregnancy_id: int, period_days: int | None,
                            symptom_filter: list[str], offset: int, limit: int) -> SymptomListResponseDTO:

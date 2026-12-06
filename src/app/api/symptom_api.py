@@ -74,6 +74,19 @@ async def save_symptom_today(
     return ApiResponseDTO(success=True, message="오늘의 증상 기록 저장 성공", data=result)
 
 
+# 증상 기록 수정: 지정한 기록(날짜)의 내용을 고칩니다. (/today 보다 뒤에 둬서 "today" 가 기록 ID로 해석되지 않게 함)
+@router.put("/{pregnancy_id}/symptoms/{record_id}", response_model=ApiResponseDTO[SymptomRecordResponseDTO])
+async def update_symptom_record(
+    dto: SymptomTodaySaveDTO,
+    pregnancy_id: int = Path(gt=0),
+    record_id: int = Path(gt=0),
+    claims: UserClaimDTO = Depends(get_current_user),
+    service: SymptomService = Depends(get_symptom_service),
+):
+    result = await service.update_record(claims.id, pregnancy_id, record_id, dto)
+    return ApiResponseDTO(success=True, message="증상 기록 수정 성공", data=result)
+
+
 # 증상 기록 상세: 기록 + 이번 주 컨디션 + 이전/다음 기록
 @router.get("/{pregnancy_id}/symptoms/{record_id}", response_model=ApiResponseDTO[SymptomDetailResponseDTO])
 async def get_symptom_detail(
