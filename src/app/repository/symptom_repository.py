@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.pregnancy_model import Pregnancy
+from app.repository.pregnancy_access import readable_pregnancy_query
 from app.model.pregnancy_record_model import PregnancyRecord
 from app.model.pregnancy_symptom_model import PregnancySymptom
 
@@ -20,6 +21,10 @@ class SymptomRepository:
         return await self.db.scalar(select(Pregnancy).where(
             Pregnancy.id == pregnancy_id, Pregnancy.user_id == user_id,
         ))
+
+    # 조회 가능한 임신 정보: 본인 또는 승인된 보호자 (보호자는 읽기 전용)
+    async def find_readable_pregnancy(self, pregnancy_id: int, user_id: int) -> Pregnancy | None:
+        return await self.db.scalar(readable_pregnancy_query(pregnancy_id, user_id))
 
     # 기간 [start, end) 의 증상 기록 한 건 조회 (하루 한 건 정책, 중복이 있으면 가장 최근 것)
     async def find_record_between(self, pregnancy_id: int, start: datetime, end: datetime) -> PregnancyRecord | None:

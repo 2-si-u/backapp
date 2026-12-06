@@ -1,10 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.doctor_patient_api import active_mother
 from app.infrastructure.postgresql import get_postgresql_db
-from app.model.pregnancy_model import Pregnancy
+from app.repository.pregnancy_access import readable_pregnancy_query
 from app.model.prenatal_record_model import PrenatalRecord
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.maternal_prenatal_record_schema import PrenatalRecordDetail, PrenatalRecordPage
@@ -14,8 +13,9 @@ from app.service.maternal_prenatal_record_service import record_detail, record_q
 router = APIRouter()
 
 
-async def require_owned_pregnancy(db, pregnancy_id, user_id):
-    if await db.scalar(select(Pregnancy.id).where(Pregnancy.id == pregnancy_id, Pregnancy.user_id == user_id)) is None:
+async def require_readable_pregnancy(db, pregnancy_id, user_id):
+    # 본인 또는 승인된 보호자만 읽을 수 있습니다. 이 API는 조회만 제공합니다.
+    if await db.scalar(readable_pregnancy_query(pregnancy_id, user_id)) is None:
         raise HTTPException(404, "임신 정보를 찾을 수 없어요.")
 
 
@@ -25,7 +25,7 @@ async def list_records(
     size: int = Query(5, ge=1, le=30), user: UserClaimDTO = Depends(active_mother),
     db: AsyncSession = Depends(get_postgresql_db),
 ):
-    await require_owned_pregnancy(db, pregnancy_id, user.id)
+    await require_readable_pregnancy(db, pregnancy_id, user.id)
     query = record_query(pregnancy_id).order_by(PrenatalRecord.pren_record_visited_at.desc(), PrenatalRecord.id.desc())
     rows = (await db.execute(query.offset((page - 1) * size).limit(size + 1))).all()
     response.headers["Cache-Control"] = "no-store"
@@ -39,7 +39,7 @@ async def get_record(
     response: Response, pregnancy_id: int = Path(gt=0), record_id: int = Path(gt=0),
     user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db),
 ):
-    await require_owned_pregnancy(db, pregnancy_id, user.id)
+    await require_readable_pregnancy(db, pregnancy_id, user.id)
     row = (await db.execute(record_query(pregnancy_id).where(PrenatalRecord.id == record_id))).one_or_none()
     if row is None:
         raise HTTPException(404, "진료기록을 찾을 수 없어요.")

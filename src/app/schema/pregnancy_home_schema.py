@@ -22,6 +22,7 @@ class PregnancyHomeSchedule(BaseModel):
 
 class PregnancyHomeResponse(BaseModel):
     pregnancy_id: int
+    viewer_role: str = "owner"  # owner(본인) | guardian(승인된 보호자, 읽기 전용)
     pregnancy_status: str
     as_of_date: date
     gestational_weeks: int
