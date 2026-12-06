@@ -11,6 +11,7 @@ from app.model.user_model import User
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.service.doctor_record_service import DoctorRecordService
 from app.service.doctor_patient_service import KST, pregnancy_active
+from app.service.appointment_notification_service import add_appointment_notification, deliver_appointment_push
 
 
 def appointment_data(row):
@@ -41,8 +42,8 @@ class DoctorAppointmentService:
         self.db = db
         self.care = DoctorRecordService(db)
 
-    async def create(self, doctor_id, pregnancy_id, values):
-        await self.care.require_care(doctor_id, pregnancy_id, write=True)
+    async def create(self, doctor_id, pregnancy_id, values, background=None):
+        pregnancy = await self.care.require_care(doctor_id, pregnancy_id, write=True)
         key, digest = str(values.submission_key), fingerprint(values)
         existing = await self.db.scalar(select(R).where(R.doctor_id == doctor_id, R.submission_key == key))
         if existing:
@@ -54,12 +55,15 @@ class DoctorAppointmentService:
             reservations_about=values.title, reservation_memo=values.memo,
             submission_key=key, payload_hash=digest)
         self.db.add(row)
+        notice = add_appointment_notification(self.db, pregnancy, values.scheduled_at)
         try:
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
             raise HTTPException(409, "이미 처리된 요청입니다. 일정 목록을 확인해 주세요.") from None
         await self.db.refresh(row)
+        if background is not None:
+            background.add_task(deliver_appointment_push, notice.user_id, notice.id)
         return appointment_data(row)
 
     async def change(self, doctor_id, pregnancy_id, appointment_id, values, cancel=False):
