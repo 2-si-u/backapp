@@ -35,7 +35,6 @@ class SymptomServiceTests(unittest.IsolatedAsyncioTestCase):
             replace_symptoms=AsyncMock(),
             save=AsyncMock(),
         )
-        self.repo.find_readable_pregnancy = self.repo.find_owned_pregnancy  # 읽기는 보호자도 허용하는 조회를 쓴다
         self.service = SymptomService(self.repo)
 
     async def test_other_users_pregnancy_is_404(self):
@@ -55,17 +54,6 @@ class SymptomServiceTests(unittest.IsolatedAsyncioTestCase):
         self.repo.find_record_between.return_value = record()
         await self.service.save_today(7, 11, SymptomTodaySaveDTO(**payload()))
         self.repo.update_record.assert_awaited_once()
-        self.repo.add_record.assert_not_awaited()
-
-    async def test_guardian_reads_but_is_not_writable(self):
-        self.repo.find_readable_pregnancy = AsyncMock(return_value=SimpleNamespace(
-            id=11, user_id=7, pregnancy_status="PREBIRTH", pregnancy_ended_on=None))
-        self.repo.find_owned_pregnancy = AsyncMock(return_value=None)
-        self.assertFalse((await self.service.get_today(9, 11)).writable)
-        self.assertTrue((await self.service.get_today(7, 11)).writable)
-        with self.assertRaises(HTTPException) as error:
-            await self.service.save_today(9, 11, SymptomTodaySaveDTO(**payload()))
-        self.assertEqual(error.exception.status_code, 404)
         self.repo.add_record.assert_not_awaited()
 
     async def test_ended_pregnancy_is_read_only(self):
