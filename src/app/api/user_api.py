@@ -18,6 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.user_notification_model import UserNotification
 from app.model.user_push_device_model import UserPushDevice
+from app.model.pregnancy_model import Pregnancy
+from app.model.reservation_model import Reservation
+from app.service.appointment_notification_service import visit_calendar_link
+from app.service.appointment_reminder_service import eligible_visits
 
 
 router = APIRouter()
@@ -99,6 +103,18 @@ async def my_notifications(unread_only: bool = False, page: int = Query(1, ge=1)
     unread = await db.scalar(select(func.count()).select_from(N).where(N.user_id == user.id, N.read_at.is_(None)))
     return user_response({"unread_count": unread, "items": [notification_data(n) for n in rows[:size]],
                           "has_more": len(rows) > size})
+
+
+@router.get("/me/appointment-reminders/{reservation_id}")
+async def appointment_reminder(reservation_id: int, user: UserClaimDTO = Depends(active_mother),
+                               db: AsyncSession = Depends(get_postgresql_db)):
+    row = (await db.execute(eligible_visits().where(
+        Reservation.id == reservation_id, Pregnancy.user_id == user.id,
+    ))).one_or_none()
+    if row is None:
+        raise HTTPException(404, "확인할 수 있는 검진 일정이 없어요.")
+    visit, _ = row
+    return user_response({"link": visit_calendar_link(visit.pregnancy_id, visit.reservations_date)})
 
 
 @router.get("/me/notifications/{notification_id}")

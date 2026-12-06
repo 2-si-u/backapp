@@ -14,6 +14,11 @@ from app.service.doctor_patient_service import KST
 logger = logging.getLogger(__name__)
 
 
+def visit_calendar_link(pregnancy_id, scheduled_at):
+    date = scheduled_at.astimezone(KST).date().isoformat()
+    return f"/pregnancies/{pregnancy_id}/calenders?date={date}"
+
+
 def add_appointment_notification(db, pregnancy, scheduled_at):
     visit = scheduled_at.astimezone(KST)
     item = UserNotification(
@@ -21,13 +26,13 @@ def add_appointment_notification(db, pregnancy, scheduled_at):
         notification_type="APPOINTMENT_CREATED",
         title="새 검진 방문 일정이 등록됐어요",
         body=f"{visit:%Y년 %m월 %d일 %H:%M} 방문 일정이 등록됐어요.",
-        link=f"/pregnancies/{pregnancy.id}/calenders?date={visit.date().isoformat()}",
+        link=visit_calendar_link(pregnancy.id, visit),
     )
     db.add(item)
     return item
 
 
-async def send_appointment_push(user_id: int, notification_id: int) -> None:
+async def send_visit_push(user_id: int, body: str, data: dict) -> None:
     async with AsyncSessionLocal() as db:
         tokens = list(await db.scalars(select(UserPushDevice.expo_token).where(UserPushDevice.user_id == user_id)))
     if not tokens:
@@ -38,9 +43,9 @@ async def send_appointment_push(user_id: int, notification_id: int) -> None:
     async with httpx.AsyncClient(timeout=8) as client:
         for start in range(0, len(tokens), 100):
             batch = tokens[start:start + 100]
-            messages = [{"to": token, "title": "NESTEP", "body": "새 검진 방문 일정이 등록됐어요.",
+            messages = [{"to": token, "title": "NESTEP", "body": body,
                          "sound": "default", "channelId": "appointments",
-                         "data": {"notificationId": notification_id}} for token in batch]
+                         "data": data} for token in batch]
             response = await client.post("https://exp.host/--/api/v2/push/send", json=messages, headers=headers)
             response.raise_for_status()
             tickets = response.json().get("data", [])
@@ -61,7 +66,7 @@ async def send_appointment_push(user_id: int, notification_id: int) -> None:
 
 async def deliver_appointment_push(user_id: int, notification_id: int) -> None:
     try:
-        await send_appointment_push(user_id, notification_id)
+        await send_visit_push(user_id, "새 검진 방문 일정이 등록됐어요.", {"notificationId": notification_id})
     except Exception:
         # 에러 응답에 기기 토큰이 포함될 수 있어 예외 본문은 기록하지 않습니다.
         logger.warning("예약 푸시 전송에 실패했습니다.")
