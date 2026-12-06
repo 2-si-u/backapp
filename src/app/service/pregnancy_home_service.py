@@ -24,7 +24,7 @@ class PregnancyHomeService:
         self.repo = repo
 
     async def get_home(self, user_id: int, pregnancy_id: int, *, now: datetime | None = None):
-        pregnancy = await self.repo.find_owned_pregnancy(pregnancy_id, user_id)
+        pregnancy = await self.repo.find_readable_pregnancy(pregnancy_id, user_id)
         if pregnancy is None:
             # 없는 임신과 타인 임신을 구별해 노출하지 않습니다.
             raise HTTPException(404, "임신 정보를 찾을 수 없습니다.")
@@ -43,6 +43,7 @@ class PregnancyHomeService:
         upcoming = await self.repo.upcoming(pregnancy_id, now) if pregnancy.pregnancy_status == "PREBIRTH" else []
         return PregnancyHomeResponse(
             pregnancy_id=pregnancy.id, pregnancy_status=pregnancy.pregnancy_status,
+            viewer_role="owner" if pregnancy.user_id == user_id else "guardian",
             as_of_date=as_of, gestational_weeks=elapsed_days // 7, gestational_days=elapsed_days % 7,
             due_date=korean_date(pregnancy.pregnancy_due_date) if pregnancy.pregnancy_due_date else reference + timedelta(days=280),
             fetuses=[FetusVO.model_validate(f, from_attributes=True) for f in fetuses],

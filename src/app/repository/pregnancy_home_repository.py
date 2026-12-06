@@ -4,6 +4,7 @@ from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.pregnancy_model import Pregnancy
+from app.repository.pregnancy_access import readable_pregnancy_query
 from app.model.fetus_model import Fetus
 from app.model.pregnancy_end_request_model import PregnancyEndRequest
 from app.model.pregnancy_record_model import PregnancyRecord
@@ -37,6 +38,10 @@ class PregnancyHomeRepository:
         return await self.db.scalar(select(Pregnancy).where(
             Pregnancy.id == pregnancy_id, Pregnancy.user_id == user_id,
         ))
+
+    # 조회 가능한 임신 정보: 본인 또는 승인된 보호자 (보호자는 읽기 전용)
+    async def find_readable_pregnancy(self, pregnancy_id: int, user_id: int) -> Pregnancy | None:
+        return await self.db.scalar(readable_pregnancy_query(pregnancy_id, user_id))
 
     async def find_considering_end_requests(self, pregnancy_id: int):
         # 검토중(CONSIDERING)인 종료 신청만 조회합니다. 태아가 이 임신에 속한 것만 대상입니다.

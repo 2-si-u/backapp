@@ -43,6 +43,7 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
             find_symptom_records_between=AsyncMock(return_value=[]),
             save=AsyncMock(),
         )
+        self.repo.find_readable_pregnancy = self.repo.find_owned_pregnancy  # 읽기는 보호자도 허용하는 조회를 쓴다
         self.service = CalenderService(self.repo)
 
     async def test_shared_visit_is_visible_without_exposing_doctor_memo(self):
@@ -114,6 +115,18 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
         self.repo.get_or_create_calender.assert_awaited_once_with(11, day_start(time))
         self.assertEqual(self.repo.add_schedule.await_args.args, (2,))
         self.repo.save.assert_awaited_once()
+
+    async def test_guardian_can_read_but_not_write(self):
+        # 보호자(user 9)는 본인 임신이 아니어도 읽을 수 있지만, 일정 쓰기는 소유자(7)만 가능하다.
+        self.repo.find_readable_pregnancy = AsyncMock(return_value=SimpleNamespace(
+            id=11, user_id=7, pregnancy_status="PREBIRTH", pregnancy_ended_on=None))
+        self.repo.find_owned_pregnancy = AsyncMock(return_value=None)
+        await self.service.get_month(9, 11, 2026, 12)
+        await self.service.get_day(9, 11, datetime.now(KST).date())
+        with self.assertRaises(HTTPException) as error:
+            await self.service.create(9, 11, CalenderScheduleCreateDTO(calender_schedule_time=future(), calender_schedule_title="진료"))
+        self.assertEqual(error.exception.status_code, 404)
+        self.repo.add_schedule.assert_not_awaited()
 
     async def test_ended_pregnancy_rejects_writes_but_allows_reads(self):
         self.repo.find_owned_pregnancy.return_value = SimpleNamespace(

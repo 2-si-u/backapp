@@ -27,15 +27,20 @@ class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
             counts=AsyncMock(return_value=dict(symptom_records=2, prenatal_records=3, month_schedules=1)),
             find_considering_end_requests=AsyncMock(return_value=[]),
             upcoming=AsyncMock(return_value=[]))
+        self.repo.find_readable_pregnancy = self.repo.find_owned_pregnancy  # 읽기는 보호자도 허용하는 조회를 쓴다
         self.service = PregnancyHomeService(self.repo)
         self.now = datetime(2026, 11, 29, 12, tzinfo=KST)
+
+    async def test_viewer_role_is_owner_or_guardian(self):
+        self.assertEqual((await self.service.get_home(7, 11, now=self.now)).viewer_role, "owner")
+        self.assertEqual((await self.service.get_home(9, 11, now=self.now)).viewer_role, "guardian")
 
     async def test_owner_is_checked_before_any_records(self):
         self.repo.find_owned_pregnancy.return_value = None
         with self.assertRaises(HTTPException) as error:
             await self.service.get_home(99, 11, now=self.now)
         self.assertEqual(error.exception.status_code, 404)
-        self.repo.find_owned_pregnancy.assert_awaited_once_with(11, 99)
+        self.repo.find_readable_pregnancy.assert_awaited_once_with(11, 99)
         self.repo.find_fetuses.assert_not_awaited()
         self.repo.counts.assert_not_awaited()
         self.repo.upcoming.assert_not_awaited()

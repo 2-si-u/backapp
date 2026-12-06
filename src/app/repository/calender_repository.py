@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.calender_model import Calender, CalenderSchedule
 from app.model.pregnancy_model import Pregnancy
+from app.repository.pregnancy_access import readable_pregnancy_query
 from app.model.pregnancy_record_model import PregnancyRecord
 from app.model.pregnancy_symptom_model import PregnancySymptom
 from app.model.prenatal_record_model import PrenatalRecord
@@ -37,6 +38,10 @@ class CalenderRepository:
         return await self.db.scalar(select(Pregnancy).where(
             Pregnancy.id == pregnancy_id, Pregnancy.user_id == user_id,
         ))
+
+    # 조회 가능한 임신 정보: 본인 또는 승인된 보호자 (보호자는 읽기 전용)
+    async def find_readable_pregnancy(self, pregnancy_id: int, user_id: int) -> Pregnancy | None:
+        return await self.db.scalar(readable_pregnancy_query(pregnancy_id, user_id))
 
     # 일정 단건 조회: (일정, 소속 캘린더) — 임신 정보 범위 안에서만
     async def find_schedule(self, pregnancy_id: int, schedule_id: int):
