@@ -75,8 +75,7 @@ class CalenderService:
     async def create(self, user_id: int, pregnancy_id: int, dto: CalenderScheduleCreateDTO) -> CalenderScheduleResponseDTO:
         await self._get_writable_pregnancy(user_id, pregnancy_id)
         if dto.doctor_id is not None:
-            row = await self.repo.add_maternal_visit(pregnancy_id, dto.doctor_id, dto)
-            return visit_schedule(row)
+            raise HTTPException(422, "개인 일정에는 검진 의료진을 지정할 수 없습니다.")
         calender = await self.repo.get_or_create_calender(pregnancy_id, _day_start(dto.calender_schedule_time))
         schedule = await self.repo.add_schedule(calender.id, **dto.model_dump(exclude={"doctor_id"}))
         await self.repo.save(schedule)
