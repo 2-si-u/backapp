@@ -5,6 +5,7 @@ from uuid import uuid4
 from unittest.mock import AsyncMock, patch
 from sqlalchemy.exc import IntegrityError
 from app.model.reservation_model import Reservation
+from app.model.user_notification_model import UserNotification
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.schema.doctor_record_schema import DoctorRecordCreateDTO, RiskReviewUpdateDTO
@@ -32,7 +33,7 @@ class DoctorRecordTests(unittest.IsolatedAsyncioTestCase):
             flush=AsyncMock(), commit=AsyncMock(side_effect=IntegrityError("commit", {}, Exception())),
             rollback=AsyncMock())
         service = DoctorRecordService(db)
-        service.require_care = AsyncMock()
+        service.require_care = AsyncMock(return_value=SimpleNamespace(id=2, user_id=7))
         values = DoctorRecordCreateDTO(**payload(next_appointment={
             "scheduled_at": datetime.now(timezone.utc)+timedelta(days=1), "title": "다음 검진",
         }))
@@ -41,6 +42,7 @@ class DoctorRecordTests(unittest.IsolatedAsyncioTestCase):
                 await service.create(1, 2, values)
         self.assertEqual(raised.exception.status_code, 409)
         self.assertTrue(any(isinstance(row, Reservation) for row in added))
+        self.assertTrue(any(isinstance(row, UserNotification) for row in added))
         db.rollback.assert_awaited_once()
 
     async def test_recent_records_are_personal_managed_and_ordered(self):

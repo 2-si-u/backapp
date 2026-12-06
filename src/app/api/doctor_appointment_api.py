@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
 from app.api.doctor_patient_api import approved_doctor, response
@@ -23,10 +23,10 @@ async def appointments(pregnancy_id: int, scope: AppointmentScope = "upcoming", 
 
 
 @router.post("/pregnancies/{pregnancy_id}/appointments")
-async def create(pregnancy_id: int, values: AppointmentCreate, request: Request,
+async def create(pregnancy_id: int, values: AppointmentCreate, request: Request, background: BackgroundTasks,
                  doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
     check_origin(request)
-    return response(await DoctorAppointmentService(db).create(doctor.id, pregnancy_id, values))
+    return response(await DoctorAppointmentService(db).create(doctor.id, pregnancy_id, values, background))
 
 
 @router.put("/pregnancies/{pregnancy_id}/appointments/{appointment_id}")

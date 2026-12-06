@@ -9,11 +9,19 @@ from app.schema.common_schema import ApiResponseDTO
 from app.schema.s3_schema import ImageUploadResponseDTO
 from app.dependency.auth_dependency import get_access_token, get_current_user
 from app.api.my_page_api import router as my_page_router
+from app.api.doctor_patient_api import active_mother, check_mother_origin, response as user_response
 from datetime import datetime, timezone
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.user_notification_model import UserNotification
+from app.model.user_push_device_model import UserPushDevice
+from app.model.pregnancy_model import Pregnancy
+from app.model.reservation_model import Reservation
+from app.service.appointment_notification_service import visit_calendar_link
+from app.service.appointment_reminder_service import eligible_visits
 
 
 router = APIRouter()
@@ -76,24 +84,56 @@ async def check_nickname(
 
 
 
-# 내 알림함 (최근 30개 + 안 읽은 수)
-# GET /users/me/notifications
+def notification_data(item):
+    return {"id": item.id, "type": item.notification_type, "title": item.title,
+            "body": item.body, "link": item.link, "created_at": item.created_at.isoformat(),
+            "read": item.read_at is not None}
+
+
 @router.get("/me/notifications", summary="내 알림 목록", response_model=ApiResponseDTO)
-async def my_notifications(user: UserClaimDTO = Depends(get_current_user), db: AsyncSession = Depends(get_postgresql_db)):
+async def my_notifications(unread_only: bool = False, page: int = Query(1, ge=1),
+                           size: int = Query(30, ge=1, le=50),
+                           user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
     N = UserNotification
-    rows = (await db.execute(select(N).where(N.user_id == user.id).order_by(N.created_at.desc(), N.id.desc()).limit(30))).scalars().all()
+    statement = select(N).where(N.user_id == user.id)
+    if unread_only:
+        statement = statement.where(N.read_at.is_(None))
+    rows = (await db.scalars(statement.order_by(N.created_at.desc(), N.id.desc())
+                            .offset((page - 1) * size).limit(size + 1))).all()
     unread = await db.scalar(select(func.count()).select_from(N).where(N.user_id == user.id, N.read_at.is_(None)))
-    return ApiResponseDTO(success=True, message="알림 조회 성공", data={
-        "unread_count": unread,
-        "items": [{"id": n.id, "type": n.notification_type, "title": n.title, "body": n.body, "link": n.link,
-            "created_at": n.created_at.isoformat(), "read": n.read_at is not None} for n in rows]})
+    return user_response({"unread_count": unread, "items": [notification_data(n) for n in rows[:size]],
+                          "has_more": len(rows) > size})
+
+
+@router.get("/me/appointment-reminders/{reservation_id}")
+async def appointment_reminder(reservation_id: int, user: UserClaimDTO = Depends(active_mother),
+                               db: AsyncSession = Depends(get_postgresql_db)):
+    row = (await db.execute(eligible_visits().where(
+        Reservation.id == reservation_id, Pregnancy.user_id == user.id,
+    ))).one_or_none()
+    if row is None:
+        raise HTTPException(404, "확인할 수 있는 검진 일정이 없어요.")
+    visit, _ = row
+    return user_response({"link": visit_calendar_link(visit.pregnancy_id, visit.reservations_date)})
+
+
+@router.get("/me/notifications/{notification_id}")
+async def my_notification(notification_id: int, user: UserClaimDTO = Depends(active_mother),
+                          db: AsyncSession = Depends(get_postgresql_db)):
+    N = UserNotification
+    item = await db.scalar(select(N).where(N.user_id == user.id, N.id == notification_id))
+    if item is None:
+        raise HTTPException(404, "알림을 찾을 수 없습니다.")
+    return user_response(notification_data(item))
 
 
 # 알림 읽음 처리 (id 생략 시 전체)
 # POST /users/me/notifications/read
 @router.post("/me/notifications/read", summary="알림 읽음 처리", response_model=ApiResponseDTO)
-async def read_notifications(ids: list[int] | None = None, user: UserClaimDTO = Depends(get_current_user),
+async def read_notifications(request: Request, ids: list[int] | None = Query(None),
+                             user: UserClaimDTO = Depends(active_mother),
                              db: AsyncSession = Depends(get_postgresql_db)):
+    check_mother_origin(request)
     N = UserNotification
     conditions = [N.user_id == user.id, N.read_at.is_(None)]
     if ids:
@@ -101,6 +141,31 @@ async def read_notifications(ids: list[int] | None = None, user: UserClaimDTO = 
     result = await db.execute(update(N).where(*conditions).values(read_at=datetime.now(timezone.utc)))
     await db.commit()
     return ApiResponseDTO(success=True, message="알림 읽음 처리 완료", data={"updated": result.rowcount})
+
+
+class ExpoPushDeviceDTO(BaseModel):
+    token: str = Field(max_length=240, pattern=r"^(ExpoPushToken|ExponentPushToken)\[[a-zA-Z0-9_-]+\]$")
+
+
+@router.put("/me/push-device")
+async def register_push_device(values: ExpoPushDeviceDTO, request: Request,
+                               user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
+    check_mother_origin(request)
+    D = UserPushDevice
+    await db.execute(insert(D).values(expo_token=values.token, user_id=user.id)
+                     .on_conflict_do_update(index_elements=[D.expo_token], set_={"user_id": user.id}))
+    await db.commit()
+    return user_response(None)
+
+
+@router.delete("/me/push-device")
+async def unregister_push_device(values: ExpoPushDeviceDTO, request: Request,
+                                 user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
+    check_mother_origin(request)
+    D = UserPushDevice
+    await db.execute(delete(D).where(D.expo_token == values.token, D.user_id == user.id))
+    await db.commit()
+    return user_response(None)
 
 
 # 내가 쓴 글 (게시중 + 블라인드). 블라인드 글은 최근 처리 사유를 함께 돌려준다.

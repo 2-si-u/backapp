@@ -19,6 +19,7 @@ from app.api.doctor_appointment_api import router as doctor_appointment_router
 from app.api.pregnancy_closure_api import doctor_router as closure_doctor_router, mother_router as closure_mother_router
 from app.api.doctor_sharing_api import doctor_router as sharing_doctor_router, user_router as sharing_user_router
 from app.api.clinical_record_access_api import doctor_router as access_doctor_router, user_router as access_user_router
+from app.service.appointment_reminder_service import run_appointment_reminders
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -46,8 +47,8 @@ async def lifespan(app: FastAPI):
         async with start_s3_client(app):
             print("S3 연결 성공!")
 
-            # 4. 전이학습 모델 로드
-            yield
+            async with run_appointment_reminders():
+                yield
 
 app = FastAPI(
     lifespan=lifespan,

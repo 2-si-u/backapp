@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.dependency.auth_dependency import get_current_user
+from app.dependency.auth_dependency import get_access_token, get_current_user
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.doctor_model import Doctor
 from app.schema.common_schema import ApiResponseDTO
@@ -24,7 +24,7 @@ mother_router = APIRouter()
 async def active_mother(request: Request, user: UserClaimDTO = Depends(get_current_user),
                         db: AsyncSession = Depends(get_postgresql_db),
                         auth: AuthService = Depends(get_auth_service)):
-    if await auth.is_blacklisted_token(request.cookies.get("access_token")):
+    if await auth.is_blacklisted_token(get_access_token(request)):
         raise HTTPException(401, "다시 로그인해 주세요.")
     member = await db.get(User, user.id)
     if not member or not member.user_status or member.user_deleted_at:

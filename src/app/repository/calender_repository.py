@@ -13,16 +13,6 @@ from app.model.pregnancy_symptom_model import PregnancySymptom
 from app.model.prenatal_record_model import PrenatalRecord
 from app.model.reservation_model import Reservation
 from app.model.doctor_model import Doctor
-from app.model.pregnancy_care_link_model import PregnancyCareLink as CareLink
-
-
-def active_doctor_link(pregnancy_id, doctor_id):
-    return select(CareLink.id).join(Doctor, Doctor.id == CareLink.doctor_id).where(
-        CareLink.pregnancy_id == pregnancy_id, CareLink.doctor_id == doctor_id,
-        CareLink.preg_care_link_request_status == "APPROVED", CareLink.preg_care_link_status.is_(True),
-        CareLink.preg_care_link_revoked_at.is_(None), Doctor.doctor_status.is_(True),
-        Doctor.doctor_deleted_at.is_(None), Doctor.doctor_review_status == "APPROVED",
-    ).exists()
 
 
 class CalenderRepository:
@@ -36,27 +26,6 @@ class CalenderRepository:
             .where(Reservation.pregnancy_id == pregnancy_id, Reservation.reservation_status == "SCHEDULED",
                    Reservation.reservations_date >= start, Reservation.reservations_date < end)
         )).all()
-
-    async def add_maternal_visit(self, pregnancy_id, doctor_id, dto):
-        from fastapi import HTTPException
-
-        # 임신 종료와 동시에 새 일정이 생성되지 않도록 임신 행을 먼저 잠급니다.
-        pregnancy = await self.db.scalar(select(Pregnancy).where(Pregnancy.id == pregnancy_id)
-                                         .with_for_update().execution_options(populate_existing=True))
-        if pregnancy is None or pregnancy.pregnancy_status != "PREBIRTH" or pregnancy.pregnancy_ended_on is not None:
-            raise HTTPException(409, "종료된 임신에는 일정을 추가할 수 없습니다.")
-        if not await self.db.scalar(select(active_doctor_link(pregnancy_id, doctor_id))):
-            raise HTTPException(404, "연결된 의료진을 찾을 수 없습니다.")
-        row = Reservation(
-            pregnancy_id=pregnancy_id, doctor_id=doctor_id,
-            reservations_date=dto.calender_schedule_time, reservations_about=dto.calender_schedule_title,
-            maternal_memo=dto.calender_schedule_memo, maternal_place=dto.calender_place,
-            created_by_mother=True,
-        )
-        self.db.add(row)
-        await self.db.commit()
-        await self.db.refresh(row)
-        return row
 
     async def lock_visit(self, pregnancy_id, reservation_id):
         return await self.db.scalar(select(Reservation).where(
