@@ -1,19 +1,25 @@
+import logging
+import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
+from app.infrastructure.sql_helper import id_from, like_contains
+from sqlalchemy.exc import IntegrityError
+from app.model.admin_account_model import AdminAccount
 from app.model.doctor_model import Doctor
 from app.model.doctor_verification_review_model import DoctorVerificationReview
 from app.model.clinical_record_access_model import ClinicalRecordAccess, ClinicalRecordAccessEvent
 from app.model.hospital_model import Hospital
 from app.model.order_model import Order
 from app.model.comment_model import Comment
-from app.model.post_model import Post
+from app.model.post_model import Post, KST
 from app.model.post_report_model import PostReport
 from app.model.user_notification_model import UserNotification
 from app.model.pregnancy_end_request_model import PregnancyEndRequest
@@ -25,11 +31,13 @@ from app.model.user_model import User
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.doctor_verification_schema import AdminLoginDTO, DoctorReviewDTO
 from app.service.admin_auth_service import (ADMIN_COOKIE, ADMIN_TTL, AdminAuthService, admin_key,
-    admin_secure, check_admin_origin, get_admin_auth_service, require_admin)
+    admin_secure, check_admin_origin, password_hash, get_admin_auth_service, require_admin, require_perm)
+from app.enum.post_enum import PostStatus
 from app.service.doctor_license_storage import DoctorLicenseStorage, get_doctor_license_storage
 from app.service.doctor_verification_service import DoctorVerificationService
 
 router = APIRouter()
+audit = logging.getLogger("admin.audit")  # 누가 무엇을 바꿨는지 남기는 운영 로그
 
 
 def response(data=None, message="관리자 요청 완료"):
@@ -53,6 +61,46 @@ async def session(username: str = Depends(require_admin)):
     return response({"username": username})
 
 
+class AdminCreateDTO(BaseModel):
+    model_config = {"extra": "forbid"}
+    username: str = Field(pattern=r"^[a-z0-9._-]{4,32}$")
+    name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=10, max_length=128)
+    role: Literal["SUPER", "REVIEWER", "OPERATOR", "AUDITOR"]
+
+
+def admin_account_data(a):
+    return {"username": a.username, "name": a.name, "role": a.role, "is_active": a.is_active, "created_at": iso(a.created_at)}
+
+
+@router.post("/admins")
+async def create_admin(values: AdminCreateDTO, request: Request, username: str = Depends(require_admin),
+        service: AdminAuthService = Depends(get_admin_auth_service), db: AsyncSession = Depends(get_postgresql_db)):
+    check_admin_origin(request)
+    if not await service.is_super(username):
+        raise HTTPException(403, "관리자 계정을 만들 권한이 없습니다.")
+    if values.username == os.getenv("ADMIN_USERNAME"):
+        raise HTTPException(409, "이미 사용 중인 아이디입니다.")
+    account = AdminAccount(username=values.username, name=values.name.strip(), role=values.role,
+        password_hash=await run_in_threadpool(password_hash, values.password), created_by=username)
+    db.add(account)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "이미 사용 중인 아이디입니다.")
+    return response(admin_account_data(account), "관리자 계정 생성 완료")
+
+
+@router.get("/admins")
+async def list_admins(username: str = Depends(require_admin), service: AdminAuthService = Depends(get_admin_auth_service),
+        db: AsyncSession = Depends(get_postgresql_db)):
+    if not await service.is_super(username):
+        raise HTTPException(403, "관리자 계정을 볼 권한이 없습니다.")
+    rows = (await db.scalars(select(AdminAccount).order_by(AdminAccount.id.desc()))).all()
+    return response({"items": [admin_account_data(a) for a in rows]})
+
+
 @router.post("/logout")
 async def logout(request: Request, username: str = Depends(require_admin), service: AdminAuthService = Depends(get_admin_auth_service)):
     check_admin_origin(request)
@@ -67,19 +115,18 @@ def doctor_data(d):
         "doctor_phone": d.doctor_phone, "doctor_hospital": d.doctor_hospital,
         "doctor_license_number": d.doctor_license_number, "verification_status": d.doctor_review_status,
         "submission_version": d.doctor_submission_version,
-        "submitted_at": d.doctor_submitted_at.isoformat() if d.doctor_submitted_at else None,
-        "reviewed_at": d.doctor_reviewed_at.isoformat() if d.doctor_reviewed_at else None,
+        "submitted_at": iso(d.doctor_submitted_at), "reviewed_at": iso(d.doctor_reviewed_at),
         "rejection_reason": d.doctor_rejection_reason, "has_evidence": bool(d.doctor_verification_file_key),
         "doctor_profession": d.doctor_profession, "provider": d.doctor_provider}
 
 
 @router.get("/doctors")
 async def doctors(status: Literal["PENDING", "APPROVED", "REJECTED"] = "PENDING", page: int = Query(default=1, ge=1),
-                  username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                  username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     conditions = (Doctor.doctor_review_status == status, Doctor.doctor_status.is_(True), Doctor.doctor_deleted_at.is_(None))
     count = await db.scalar(select(func.count()).select_from(Doctor).where(*conditions))
-    rows = (await db.execute(select(Doctor).where(*conditions).order_by(Doctor.doctor_submitted_at.desc().nullslast(), Doctor.id.desc()).offset((page-1)*20).limit(20))).scalars().all()
-    return response({"items": [doctor_data(d) for d in rows], "total": count, "page": page, "page_size": 20})
+    rows = (await db.execute(select(Doctor).where(*conditions).order_by(Doctor.doctor_submitted_at.desc().nullslast(), Doctor.id.desc()).offset((page-1)*PAGE_SIZE).limit(PAGE_SIZE))).scalars().all()
+    return response({"items": [doctor_data(d) for d in rows], "total": count, "page": page, "page_size": PAGE_SIZE})
 
 
 async def find_doctor(db, doctor_id):
@@ -90,7 +137,7 @@ async def find_doctor(db, doctor_id):
 
 
 @router.get("/doctors/{doctor_id}")
-async def detail(doctor_id: int, username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+async def detail(doctor_id: int, username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     d = await find_doctor(db, doctor_id)
     rows = (await db.execute(select(DoctorVerificationReview).where(DoctorVerificationReview.doctor_id == doctor_id).order_by(DoctorVerificationReview.id.desc()))).scalars().all()
     data = doctor_data(d)
@@ -100,15 +147,16 @@ async def detail(doctor_id: int, username: str = Depends(require_admin), db: Asy
 
 
 @router.get("/doctors/{doctor_id}/license-url")
-async def license_url(doctor_id: int, username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db),
+async def license_url(doctor_id: int, username: str = Depends(require_perm("doctor:write")), db: AsyncSession = Depends(get_postgresql_db),
                       storage: DoctorLicenseStorage = Depends(get_doctor_license_storage)):
     d = await find_doctor(db, doctor_id)
+    audit.info("license_url admin=%s doctor_id=%s", username, doctor_id)
     return response({"url": await storage.view_url(d.doctor_verification_file_key), "expires_in": 120})
 
 
 @router.post("/doctors/{doctor_id}/review")
 async def review(doctor_id: int, values: DoctorReviewDTO, request: Request,
-                 username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db),
+                 username: str = Depends(require_perm("doctor:write")), db: AsyncSession = Depends(get_postgresql_db),
                  storage: DoctorLicenseStorage = Depends(get_doctor_license_storage)):
     check_admin_origin(request)
     d = await DoctorVerificationService(db, storage).review(doctor_id, values.decision, values.submission_version, values.reason, username)
@@ -118,7 +166,6 @@ async def review(doctor_id: int, values: DoctorReviewDTO, request: Request,
 # ───────────────────────── 관리자 콘솔 화면 API ─────────────────────────
 # 신고는 post_reports 테이블을 사용합니다. 다중 관리자 계정은 테이블이 없어 아직 제공하지 않습니다.
 
-KST = timezone(timedelta(hours=9))
 PAGE_SIZE = 20
 PRENATAL_STATUSES = ("AVAILABLE", "UNAVAILABLE", "UNCONFIRMED")
 
@@ -154,7 +201,7 @@ async def reported_posts(db):
 
 
 @router.get("/badges")
-async def badges(username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+async def badges(username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     return response({"doctors": await pending_doctors(db), "reports": await reported_posts(db)})
 
 
@@ -162,22 +209,31 @@ RISK_LABELS = {"COMPLETED": "완료 COMPLETED", "PENDING": "대기 PENDING", "FA
 
 
 @router.get("/dashboard")
-async def dashboard(username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+async def dashboard(username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     now = datetime.now(timezone.utc)
-    pending_cond = (Doctor.doctor_review_status == "PENDING", *doctor_alive())
-    pending = await pending_doctors(db)
-    resubmitted = await db.scalar(select(func.count()).select_from(Doctor).where(*pending_cond, Doctor.doctor_submission_version > 1))
-    oldest = await db.scalar(select(func.min(Doctor.doctor_submitted_at)).where(*pending_cond))
+    is_pending = Doctor.doctor_review_status == "PENDING"
+    doc = (await db.execute(select(
+        func.count().filter(is_pending).label("pending"),
+        func.count().filter(is_pending, Doctor.doctor_submission_version > 1).label("resubmitted"),
+        func.count().filter(Doctor.doctor_review_status == "APPROVED").label("approved"),
+        func.min(Doctor.doctor_submitted_at).filter(is_pending).label("oldest"),
+    ).where(*doctor_alive()))).one()
+    pending, resubmitted, approved, oldest = doc.pending, doc.resubmitted, doc.approved, doc.oldest
     wait_days = (now - oldest).days if oldest else 0
     access_pending = await db.scalar(select(func.count()).select_from(ClinicalRecordAccess).where(ClinicalRecordAccess.status == "PENDING"))
     end_requests = await db.scalar(select(func.count()).select_from(PregnancyEndRequest).where(PregnancyEndRequest.preg_end_request_status == "CONSIDERING"))
-    users = await db.scalar(select(func.count()).select_from(User).where(User.user_deleted_at.is_(None)))
-    users_week = await db.scalar(select(func.count()).select_from(User).where(User.user_deleted_at.is_(None), User.user_created_at >= now - timedelta(days=7)))
-    approved = await db.scalar(select(func.count()).select_from(Doctor).where(Doctor.doctor_review_status == "APPROVED", *doctor_alive()))
+    member = (await db.execute(select(
+        func.count().label("total"),
+        func.count().filter(User.user_created_at >= now - timedelta(days=7)).label("week"),
+    ).where(User.user_deleted_at.is_(None)))).one()
+    users, users_week = member.total, member.week
     rejected_history = await db.scalar(select(func.count(func.distinct(DoctorVerificationReview.doctor_id))).where(DoctorVerificationReview.decision == "REJECTED"))
     prebirth = await db.scalar(select(func.count()).select_from(Pregnancy).where(Pregnancy.pregnancy_status == "PREBIRTH"))
-    hospitals = await db.scalar(select(func.count()).select_from(Hospital).where(Hospital.is_active.is_(True)))
-    unconfirmed = await db.scalar(select(func.count()).select_from(Hospital).where(Hospital.is_active.is_(True), Hospital.prenatal_service_status == "UNCONFIRMED"))
+    hosp = (await db.execute(select(
+        func.count().label("total"),
+        func.count().filter(Hospital.prenatal_service_status == "UNCONFIRMED").label("unconfirmed"),
+    ).where(Hospital.is_active.is_(True)))).one()
+    hospitals, unconfirmed = hosp.total, hosp.unconfirmed
     applicants = (await db.execute(select(Doctor).where(*doctor_alive(), Doctor.doctor_submitted_at.is_not(None))
         .order_by(Doctor.doctor_submitted_at.desc()).limit(5))).scalars().all()
     runs = dict((await db.execute(select(RiskPredictionRun.status, func.count()).where(RiskPredictionRun.created_at >= kst_today_start())
@@ -249,11 +305,11 @@ async def members(q: str = "", field: Literal["name", "nickname", "email", "code
                   pregnancy: Literal["", "PREBIRTH", "BIRTH", "NONE"] = "",
                   guardian: Literal["", "YES", "NO"] = "", sort: Literal["new", "old"] = "new",
                   page: int = Query(default=1, ge=1),
-                  username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                  username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     conditions = []
     if q.strip():
         column = {"name": User.user_name, "nickname": User.user_nickname, "email": User.user_email, "code": User.user_code}[field]
-        conditions.append(column.ilike(f"%{q.strip()}%"))
+        conditions.append(like_contains(column, q.strip()))
     if joined_from:
         conditions.append(User.user_created_at >= datetime.combine(joined_from, datetime.min.time(), KST))
     if joined_to:
@@ -318,11 +374,12 @@ class MemberStatusDTO(BaseModel):
 
 
 @router.post("/members/status")
-async def member_status(values: MemberStatusDTO, request: Request, username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+async def member_status(values: MemberStatusDTO, request: Request, username: str = Depends(require_perm("member:write")), db: AsyncSession = Depends(get_postgresql_db)):
     check_admin_origin(request)
     result = await db.execute(update(User).where(User.id.in_(values.ids), User.user_deleted_at.is_(None))
         .values(user_status=values.action == "RESTORE"))
     await db.commit()
+    audit.info("member_status admin=%s action=%s ids=%s updated=%s", username, values.action, values.ids, result.rowcount)
     return response({"updated": result.rowcount}, "회원 상태 변경 완료")
 
 
@@ -339,17 +396,18 @@ EVENT_LABELS = {"VIEW": "산전 기록 열람", "LIST": "기록 목록 조회", 
 @router.get("/record-access")
 async def record_access(status: Literal["", "APPROVED", "PENDING", "EXPIRED", "REVOKED"] = "", q: str = "",
                         page: int = Query(default=1, ge=1),
-                        username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                        username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     now = datetime.now(timezone.utc)
     G = ClinicalRecordAccess
     valid = and_(G.status == "APPROVED", G.expires_at > now)
     month_start = kst_today_start().replace(day=1)
-    stats = {
-        "valid": await db.scalar(select(func.count()).select_from(G).where(valid)),
-        "expiring": await db.scalar(select(func.count()).select_from(G).where(valid, G.expires_at <= now + timedelta(days=7))),
-        "pending": await db.scalar(select(func.count()).select_from(G).where(G.status == "PENDING")),
-        "revoked_month": await db.scalar(select(func.count()).select_from(G).where(G.status == "REVOKED", G.revoked_at >= month_start)),
-    }
+    agg = (await db.execute(select(
+        func.count().filter(valid).label("valid"),
+        func.count().filter(valid, G.expires_at <= now + timedelta(days=7)).label("expiring"),
+        func.count().filter(G.status == "PENDING").label("pending"),
+        func.count().filter(G.status == "REVOKED", G.revoked_at >= month_start).label("revoked_month"),
+    ).select_from(G))).one()
+    stats = {"valid": agg.valid, "expiring": agg.expiring, "pending": agg.pending, "revoked_month": agg.revoked_month}
     conditions = []
     if status == "APPROVED":
         conditions.append(valid)
@@ -361,8 +419,8 @@ async def record_access(status: Literal["", "APPROVED", "PENDING", "EXPIRED", "R
         conditions.append(G.status == "REVOKED")
     if q.strip():
         term = q.strip()
-        digits = re.sub(r"\D", "", term.split("-")[-1]) if term.upper().startswith("ACC") else ""
-        conditions.append(or_(Doctor.doctor_name.ilike(f"%{term}%"), *( [G.id == int(digits)] if digits else [] )))
+        access_id = id_from(term.split("-")[-1]) if term.upper().startswith("ACC") else None
+        conditions.append(or_(like_contains(Doctor.doctor_name, term), *([G.id == access_id] if access_id else [])))
     query = select(G, Doctor.doctor_name, Doctor.doctor_hospital).join(Doctor, Doctor.id == G.doctor_id).where(*conditions)
     total = await db.scalar(count(query))
     rows = (await db.execute(query.order_by(G.requested_at.desc(), G.id.desc()).offset((page-1)*PAGE_SIZE).limit(PAGE_SIZE))).all()
@@ -395,7 +453,7 @@ async def record_access(status: Literal["", "APPROVED", "PENDING", "EXPIRED", "R
 
 
 @router.post("/record-access/{access_id}/revoke")
-async def revoke_access(access_id: int, request: Request, username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+async def revoke_access(access_id: int, request: Request, username: str = Depends(require_perm("record:write")), db: AsyncSession = Depends(get_postgresql_db)):
     check_admin_origin(request)
     row = await db.scalar(select(ClinicalRecordAccess).where(ClinicalRecordAccess.id == access_id).with_for_update())
     if row is None:
@@ -406,6 +464,7 @@ async def revoke_access(access_id: int, request: Request, username: str = Depend
     row.status = "REVOKED"
     row.revoked_at = now
     await db.commit()
+    audit.info("record_access_revoke admin=%s access_id=%s", username, access_id)
     return response({"id": row.id, "status": row.status}, "접근 권한 철회 완료")
 
 
@@ -423,16 +482,22 @@ def hospital_tab(tab):
 @router.get("/hospitals")
 async def hospitals(tab: Literal["UNCONFIRMED", "NOGEO", "OFF", "ALL"] = "UNCONFIRMED", q: str = "",
                     page: int = Query(default=1, ge=1),
-                    username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                    username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     H = Hospital
-    total = await db.scalar(select(func.count()).select_from(H))
-    delivery = await db.scalar(select(func.count()).select_from(H).where(H.from_delivery_list.is_(True)))
-    obgyn = await db.scalar(select(func.count()).select_from(H).where(H.from_obgyn_list.is_(True)))
-    both = await db.scalar(select(func.count()).select_from(H).where(H.from_delivery_list.is_(True), H.from_obgyn_list.is_(True)))
-    tabs = {t: await db.scalar(select(func.count()).select_from(H).where(*hospital_tab(t))) for t in ("UNCONFIRMED", "NOGEO", "OFF", "ALL")}
+    agg = (await db.execute(select(
+        func.count().label("total"),
+        func.count().filter(H.from_delivery_list.is_(True)).label("delivery"),
+        func.count().filter(H.from_obgyn_list.is_(True)).label("obgyn"),
+        func.count().filter(H.from_delivery_list.is_(True), H.from_obgyn_list.is_(True)).label("both"),
+        func.count().filter(*hospital_tab("UNCONFIRMED")).label("unconfirmed"),
+        func.count().filter(*hospital_tab("NOGEO")).label("nogeo"),
+        func.count().filter(*hospital_tab("OFF")).label("off"),
+    ).select_from(H))).one()
+    total, delivery, obgyn, both = agg.total, agg.delivery, agg.obgyn, agg.both
+    tabs = {"UNCONFIRMED": agg.unconfirmed, "NOGEO": agg.nogeo, "OFF": agg.off, "ALL": agg.total}
     conditions = hospital_tab(tab)
     if q.strip():
-        conditions.append(or_(H.hospital_name.ilike(f"%{q.strip()}%"), H.hospital_address.ilike(f"%{q.strip()}%")))
+        conditions.append(or_(like_contains(H.hospital_name, q.strip()), like_contains(H.hospital_address, q.strip())))
     query = select(H).where(*conditions)
     filtered = await db.scalar(count(query))
     rows = (await db.execute(query.order_by(H.hospital_name, H.id).offset((page-1)*PAGE_SIZE).limit(PAGE_SIZE))).scalars().all()
@@ -456,7 +521,7 @@ class HospitalUpdateDTO(BaseModel):
 
 @router.patch("/hospitals/{hospital_id}")
 async def update_hospital(hospital_id: int, values: HospitalUpdateDTO, request: Request,
-                          username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                          username: str = Depends(require_perm("hospital:write")), db: AsyncSession = Depends(get_postgresql_db)):
     check_admin_origin(request)
     h = await db.get(Hospital, hospital_id)
     if h is None:
@@ -466,26 +531,28 @@ async def update_hospital(hospital_id: int, values: HospitalUpdateDTO, request: 
     if values.is_active is not None:
         h.is_active = values.is_active
     await db.commit()
+    audit.info("hospital_update admin=%s hospital_id=%s changes=%s", username, hospital_id, values.model_dump(exclude_none=True))
     return response({"id": h.id, "prenatal_service_status": h.prenatal_service_status, "is_active": h.is_active}, "병원 정보 수정 완료")
 
 
 # ── 베이비샵 ──
 @router.get("/shop/products")
 async def shop_products(category: str = "", q: str = "", page: int = Query(default=1, ge=1),
-                        username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                        username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     P = Product
-    stats = {
-        "visible": await db.scalar(select(func.count()).select_from(P).where(P.product_is_visible.is_(True))),
-        "hidden": await db.scalar(select(func.count()).select_from(P).where(P.product_is_visible.is_(False))),
-        "sellers": await db.scalar(select(func.count(func.distinct(P.product_seller)))),
-        "total": await db.scalar(select(func.count()).select_from(P)),
-    }
+    agg = (await db.execute(select(
+        func.count().filter(P.product_is_visible.is_(True)).label("visible"),
+        func.count().filter(P.product_is_visible.is_(False)).label("hidden"),
+        func.count(func.distinct(P.product_seller)).label("sellers"),
+        func.count().label("total"),
+    ).select_from(P))).one()
+    stats = {"visible": agg.visible, "hidden": agg.hidden, "sellers": agg.sellers, "total": agg.total}
     categories = (await db.execute(select(P.product_category).distinct().order_by(P.product_category))).scalars().all()
     conditions = []
     if category:
         conditions.append(P.product_category == category)
     if q.strip():
-        conditions.append(or_(P.name.ilike(f"%{q.strip()}%"), P.product_seller.ilike(f"%{q.strip()}%")))
+        conditions.append(or_(like_contains(P.name, q.strip()), like_contains(P.product_seller, q.strip())))
     query = select(P).where(*conditions)
     total = await db.scalar(count(query))
     rows = (await db.execute(query.order_by(P.id.desc()).offset((page-1)*PAGE_SIZE).limit(PAGE_SIZE))).scalars().all()
@@ -504,31 +571,33 @@ class ProductVisibleDTO(BaseModel):
 
 @router.patch("/shop/products/{product_id}")
 async def update_product(product_id: int, values: ProductVisibleDTO, request: Request,
-                         username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                         username: str = Depends(require_perm("shop:write")), db: AsyncSession = Depends(get_postgresql_db)):
     check_admin_origin(request)
     p = await db.get(Product, product_id)
     if p is None:
         raise HTTPException(404, "상품을 찾을 수 없습니다.")
     p.product_is_visible = values.visible
     await db.commit()
+    audit.info("product_visible admin=%s product_id=%s visible=%s", username, product_id, values.visible)
     return response({"id": p.id, "visible": p.product_is_visible}, "상품 노출 변경 완료")
 
 
 @router.get("/shop/orders")
 async def shop_orders(status: Literal["", "UNSHIPPED", "ONDELIVERY", "COMPLETE", "CANCELLED"] = "", q: str = "",
                       page: int = Query(default=1, ge=1),
-                      username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                      username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     O = Order
     alive = O.order_cancelled_at.is_(None)
     month_start = kst_today_start().replace(day=1)
-    stats = {
-        "unshipped": await db.scalar(select(func.count()).select_from(O).where(alive, O.order_status == "UNSHIPPED")),
-        "ondelivery": await db.scalar(select(func.count()).select_from(O).where(alive, O.order_status == "ONDELIVERY")),
-        "complete_month": await db.scalar(select(func.count()).select_from(O).where(alive, O.order_status == "COMPLETE",
-            O.order_delivered_at >= month_start)),
-        "cancelled": await db.scalar(select(func.count()).select_from(O).where(O.order_cancelled_at.is_not(None))),
-        "total": await db.scalar(select(func.count()).select_from(O)),
-    }
+    agg = (await db.execute(select(
+        func.count().filter(alive, O.order_status == "UNSHIPPED").label("unshipped"),
+        func.count().filter(alive, O.order_status == "ONDELIVERY").label("ondelivery"),
+        func.count().filter(alive, O.order_status == "COMPLETE", O.order_delivered_at >= month_start).label("complete_month"),
+        func.count().filter(O.order_cancelled_at.is_not(None)).label("cancelled"),
+        func.count().label("total"),
+    ).select_from(O))).one()
+    stats = {"unshipped": agg.unshipped, "ondelivery": agg.ondelivery, "complete_month": agg.complete_month,
+             "cancelled": agg.cancelled, "total": agg.total}
     conditions = []
     if status == "CANCELLED":
         conditions.append(O.order_cancelled_at.is_not(None))
@@ -536,8 +605,8 @@ async def shop_orders(status: Literal["", "UNSHIPPED", "ONDELIVERY", "COMPLETE",
         conditions += [alive, O.order_status == status]
     if q.strip():
         term = q.strip()
-        digits = re.sub(r"\D", "", term)
-        conditions.append(or_(User.user_name.ilike(f"%{term}%"), *([O.id == int(digits)] if digits else [])))
+        order_id = id_from(term)
+        conditions.append(or_(like_contains(User.user_name, term), *([O.id == order_id] if order_id else [])))
     query = (select(O, User.user_name, Product.name, Product.product_price).join(User, User.id == O.user_id)
         .join(Product, Product.id == O.product_id).where(*conditions))
     total = await db.scalar(count(query))
@@ -554,7 +623,7 @@ NEXT_ORDER_STATUS = {"UNSHIPPED": "ONDELIVERY", "ONDELIVERY": "COMPLETE"}
 
 
 @router.post("/shop/orders/{order_id}/advance")
-async def advance_order(order_id: int, request: Request, username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+async def advance_order(order_id: int, request: Request, username: str = Depends(require_perm("shop:write")), db: AsyncSession = Depends(get_postgresql_db)):
     check_admin_origin(request)
     o = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
     if o is None:
@@ -569,6 +638,7 @@ async def advance_order(order_id: int, request: Request, username: str = Depends
     else:
         o.order_delivered_at = now
     await db.commit()
+    audit.info("order_advance admin=%s order_id=%s status=%s", username, order_id, nxt)
     return response({"id": o.id, "status": o.order_status}, "주문 상태 변경 완료")
 
 
@@ -584,16 +654,30 @@ REPORT_REASON_LABELS = {"MEDICAL_MISINFO": "의학적 허위정보", "ADVERTISIN
                         "PRIVACY": "개인정보 노출", "ETC": "기타"}
 
 
-def main_report_reason(rows):
-    """가장 많이 접수된 신고 분류의 한글 이름 (동률이면 먼저 접수된 분류)."""
+def main_report_code(rows):
+    """가장 많이 접수된 신고 분류 코드 (동률이면 먼저 접수된 분류)."""
     reasons = [r.report_reason for r in rows]
-    top = max(dict.fromkeys(reasons), key=reasons.count) if reasons else "ETC"
-    return REPORT_REASON_LABELS.get(top, "기타")
+    return max(dict.fromkeys(reasons), key=reasons.count) if reasons else "ETC"
+
+
+def main_report_reason(rows):
+    return REPORT_REASON_LABELS.get(main_report_code(rows), "기타")
+
+
+def moderation_item(post, nick, comment_count, reps, report_count=None):
+    """신고 목록과 블라인드 목록이 함께 쓰는 게시글 항목."""
+    return {"post_id": post.id, "title": post.post_title, "content": post.post_content,
+        "category": post.post_category, "status": post.post_status, "writer": nick,
+        "writer_type": post.post_writer_type, "created_at": iso(post.post_created_at), "like": post.post_like,
+        "comments": comment_count, "report_count": len(reps) if report_count is None else report_count,
+        "main_reason": main_report_code(reps),
+        "reports": [{"id": r.id, "reason": r.report_reason, "note": r.report_note, "created_at": iso(r.report_created_at)}
+            for r in reps]}
 
 
 @router.get("/reports")
 async def reports(reason: Literal["", "MEDICAL_MISINFO", "ADVERTISING", "ABUSE", "PRIVACY", "ETC"] = "",
-                  username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                  username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     R = PostReport
     pending = select(R.post_id).where(R.report_status == "PENDING")
     if reason:
@@ -617,14 +701,7 @@ async def reports(reason: Literal["", "MEDICAL_MISINFO", "ADVERTISING", "ABUSE",
         for g in groups:
             post, nick = posts[g.post_id]
             reps = by_post.get(g.post_id, [])
-            reasons = [r.report_reason for r in reps]
-            items.append({"post_id": post.id, "title": post.post_title, "content": post.post_content,
-                "category": post.post_category, "status": post.post_status, "writer": nick,
-                "writer_type": post.post_writer_type, "created_at": iso(post.post_created_at), "like": post.post_like,
-                "comments": comments.get(post.id, 0), "report_count": g.n,
-                "main_reason": max(set(reasons), key=reasons.count) if reasons else "ETC",
-                "reports": [{"id": r.id, "reason": r.report_reason, "note": r.report_note, "created_at": iso(r.report_created_at)}
-                    for r in reps]})
+            items.append(moderation_item(post, nick, comments.get(post.id, 0), reps, report_count=g.n))
     total = await db.scalar(select(func.count(func.distinct(R.post_id))).where(R.report_status == "PENDING", R.post_id.in_(pending)))
     return response({"items": items, "total": total})
 
@@ -636,7 +713,7 @@ class ReportHandleDTO(BaseModel):
 
 @router.post("/reports/posts/{post_id}")
 async def handle_report(post_id: int, values: ReportHandleDTO, request: Request,
-                        username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                        username: str = Depends(require_perm("report:write")), db: AsyncSession = Depends(get_postgresql_db)):
     check_admin_origin(request)
     reason = values.reason.strip()
     if not reason:
@@ -644,6 +721,8 @@ async def handle_report(post_id: int, values: ReportHandleDTO, request: Request,
     post = await db.scalar(select(Post).where(Post.id == post_id).with_for_update())
     if post is None:
         raise HTTPException(404, "게시글을 찾을 수 없습니다.")
+    if post.post_status == PostStatus.DELETED.value and values.action in ("BLOCK", "ASK"):
+        raise HTTPException(409, "작성자가 삭제한 게시글입니다. 신고 기각만 가능합니다.")
     rows = (await db.execute(select(PostReport).where(PostReport.post_id == post_id, PostReport.report_status == "PENDING")
         .with_for_update())).scalars().all()
     if not rows:
@@ -670,7 +749,7 @@ async def handle_report(post_id: int, values: ReportHandleDTO, request: Request,
 
 
 @router.get("/reports/blocked")
-async def blocked_posts(username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+async def blocked_posts(username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     R = PostReport
     rows = (await db.execute(select(Post, User.user_nickname).join(User, User.id == Post.user_id)
         .where(Post.post_status == "BLOCKED").order_by(Post.post_updated_at.desc().nullslast(), Post.id.desc()).limit(50))).all()
@@ -686,16 +765,10 @@ async def blocked_posts(username: str = Depends(require_admin), db: AsyncSession
         reps = by_post.get(post.id, [])
         blocks = [r for r in reps if r.handled_action == "BLOCK" and r.reverted_at is None]
         last = max(blocks, key=lambda r: r.handled_at) if blocks else None
-        reasons = [r.report_reason for r in reps]
-        items.append({"post_id": post.id, "title": post.post_title, "content": post.post_content,
-            "category": post.post_category, "status": post.post_status, "writer": nick,
-            "writer_type": post.post_writer_type, "created_at": iso(post.post_created_at), "like": post.post_like,
-            "comments": comments.get(post.id, 0), "report_count": len(reps),
-            "main_reason": max(set(reasons), key=reasons.count) if reasons else "ETC",
-            "blocked_by": last.handled_by if last else None, "blocked_reason": last.handled_reason if last else None,
-            "blocked_at": iso(last.handled_at) if last else None,
-            "reports": [{"id": r.id, "reason": r.report_reason, "note": r.report_note, "created_at": iso(r.report_created_at)}
-                for r in reps]})
+        item = moderation_item(post, nick, comments.get(post.id, 0), reps)
+        item.update(blocked_by=last.handled_by if last else None, blocked_reason=last.handled_reason if last else None,
+            blocked_at=iso(last.handled_at) if last else None)
+        items.append(item)
     total = await db.scalar(select(func.count()).select_from(Post).where(Post.post_status == "BLOCKED"))
     return response({"items": items, "total": total})
 
@@ -706,7 +779,7 @@ class UnblockDTO(BaseModel):
 
 @router.post("/reports/posts/{post_id}/unblock")
 async def unblock_post(post_id: int, values: UnblockDTO, request: Request,
-                       username: str = Depends(require_admin), db: AsyncSession = Depends(get_postgresql_db)):
+                       username: str = Depends(require_perm("report:write")), db: AsyncSession = Depends(get_postgresql_db)):
     check_admin_origin(request)
     reason = values.reason.strip()
     if not reason:

@@ -1,12 +1,14 @@
+from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import Depends
-from sqlalchemy import select, update, delete, func, or_, literal, union_all
+from sqlalchemy import select, update, delete, func, or_, literal, true, union_all
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.postgresql import get_postgresql_db
+from app.infrastructure.sql_helper import like_contains
 from app.enum.post_enum import PostStatus
 from app.model.post_model import Post
 from app.model.comment_model import Comment
@@ -32,18 +34,28 @@ class CommunityRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    # 블록을 끝까지 실행하면 커밋하고, 예외가 나면 되돌린다.
+    @asynccontextmanager
+    async def _tx(self):
+        try:
+            yield
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    # 게시글 행을 잠가 같은 글의 수정·투표를 직렬화한다. 잠금은 커밋 또는 롤백까지 유지된다.
+    async def lock_post(self, post_id: int, shared: bool = False) -> None:
+        await self.db.execute(select(Post.id).where(Post.id == post_id).with_for_update(read=shared))
+
     # 게시글 + 부가 정보 + 첨부(사진, 동영상, 장소 좌표, 투표 설정)를 한 트랜잭션으로 저장
     async def create_post(self, post: Post, extra: PostExtra, attachments: list) -> Post:
-        try:
+        async with self._tx():
             self.db.add(post)
             await self.db.flush()  # post.id 확보
             for row in [extra, *attachments]:
                 row.post_id = post.id
                 self.db.add(row)
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
         return post
 
     # 게시글 수정을 한 트랜잭션으로 반영한다. 남기지 않는 사진·동영상 행은 지우고, 장소 좌표·투표 설정은 다시 저장한다.
@@ -51,7 +63,7 @@ class CommunityRepository:
         self, post_id: int, post_values: dict, extra_values: dict,
         keep_photo_ids: list[int], keep_video_ids: list[int], attachments: list,
     ) -> None:
-        try:
+        async with self._tx():
             await self.db.execute(update(Post).where(Post.id == post_id).values(**post_values))
             extra = await self.db.get(PostExtra, post_id)
             if not extra:
@@ -66,31 +78,28 @@ class CommunityRepository:
             for row in attachments:
                 row.post_id = post_id
                 self.db.add(row)
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
 
-    async def set_post_status(self, post_id: int, post_status: str, updated_at: datetime) -> None:
-        try:
-            await self.db.execute(
-                update(Post).where(Post.id == post_id).values(post_status=post_status, post_updated_at=updated_at)
+    # 현재 상태가 expected 일 때만 바꾼다. 그 사이 다른 처리(관리자 블라인드 등)가 끝났다면 False
+    async def set_post_status(
+        self, post_id: int, post_status: str, updated_at: datetime, expected: str = PostStatus.POSTING.value,
+    ) -> bool:
+        async with self._tx():
+            result = await self.db.execute(
+                update(Post).where(Post.id == post_id, Post.post_status == expected)
+                .values(post_status=post_status, post_updated_at=updated_at)
             )
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
+        return result.rowcount == 1
 
     async def list_posts(self, category: str | None, sort: str, q: str, page: int, size: int):
-        def first_photo(column):
-            return (
-                select(column)
-                .where(PostPhoto.post_id == Post.id)
-                .order_by(PostPhoto.photo_order, PostPhoto.id)
-                .limit(1)
-                .correlate(Post)
-                .scalar_subquery()
-            )
+        # 첫 사진은 행마다 한 번만 찾는다 (키와 URL 을 각각 서브쿼리로 찾지 않는다).
+        first = (
+            select(PostPhoto.photo_key, PostPhoto.photo_url)
+            .where(PostPhoto.post_id == Post.id)
+            .order_by(PostPhoto.photo_order, PostPhoto.id)
+            .limit(1)
+            .correlate(Post)
+            .lateral("first_photo")
+        )
 
         prefix = select(PostExtra.post_prefix).where(PostExtra.post_id == Post.id).correlate(Post).scalar_subquery()
 
@@ -98,8 +107,7 @@ class CommunityRepository:
         if category:
             conditions.append(Post.post_category == category)
         if q:
-            like = f"%{q}%"
-            conditions.append(or_(Post.post_title.ilike(like), Post.post_content.ilike(like)))
+            conditions.append(or_(like_contains(Post.post_title, q), like_contains(Post.post_content, q)))
 
         total = (await self.db.execute(select(func.count()).select_from(Post).where(*conditions))).scalar_one()
 
@@ -113,11 +121,12 @@ class CommunityRepository:
             await self.db.execute(
                 select(
                     Post, User.user_nickname, _comment_count(),
-                    first_photo(PostPhoto.photo_key), first_photo(PostPhoto.photo_url), first_photo(PostPhoto.thumb_url),
+                    first.c.photo_key, first.c.photo_url,
                     _view_count(),
                     prefix,
                 )
                 .join(User, User.id == Post.user_id)
+                .outerjoin(first, true())
                 .where(*conditions)
                 .order_by(*order)
                 .offset((page - 1) * size)
@@ -177,15 +186,11 @@ class CommunityRepository:
         else:
             statement = delete(PostLike).where(PostLike.post_id == post_id, PostLike.user_id == user_id).returning(PostLike.id)
 
-        try:
+        async with self._tx():
             if (await self.db.execute(statement)).first() is not None:
                 # DB 에서 더하고 빼야 동시에 눌러도 개수가 어긋나지 않는다.
                 count = Post.post_like + 1 if liked else func.greatest(Post.post_like - 1, 0)
                 await self.db.execute(update(Post).where(Post.id == post_id).values(post_like=count))
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
 
     async def list_comments(self, post_id: int):
         result = await self.db.execute(
@@ -197,12 +202,8 @@ class CommunityRepository:
         return result.all()
 
     async def create_comment(self, comment: Comment) -> tuple[Comment, str]:
-        try:
+        async with self._tx():
             self.db.add(comment)
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
         nickname = (await self.db.execute(select(User.user_nickname).where(User.id == comment.user_id))).scalar_one()
         return comment, nickname
 
@@ -210,12 +211,8 @@ class CommunityRepository:
         return await self.db.get(Comment, comment_id)
 
     async def delete_comment(self, comment: Comment) -> None:
-        try:
+        async with self._tx():
             await self.db.delete(comment)
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
 
     async def get_extra(self, post_id: int) -> PostExtra | None:
         return await self.db.get(PostExtra, post_id)
@@ -264,6 +261,7 @@ class CommunityRepository:
     async def add_vote(self, post_id: int, user_id: int, option_indexes: list[int]) -> bool:
         first, *rest = option_indexes
         try:
+            await self.lock_post(post_id, shared=True)  # 투표 수정 중이면 끝날 때까지 기다린다
             # post_poll_votes 의 (post_id, user_id) 유일 제약이 중복 참여를 막는다.
             self.db.add(PostPollVote(post_id=post_id, user_id=user_id, option_index=first))
             await self.db.flush()
