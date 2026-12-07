@@ -200,5 +200,5 @@ async def seed_dummy_data_if_empty(connection: AsyncConnection) -> tuple[int, in
                 db.add(PostStat(post_id=post.id, view_count=len(likers) + rng.randint(5, 150)))
                 post_count += 1
 
-        await db.flush()
+        await db.commit()
     return len(users), post_count
