@@ -21,7 +21,7 @@ def pregnancy(**changes):
 
 class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.repo = SimpleNamespace(find_owned_pregnancy=AsyncMock(return_value=pregnancy()),
+        self.repo = SimpleNamespace(find_readable_pregnancy=AsyncMock(return_value=pregnancy()),
             find_fetuses=AsyncMock(return_value=[SimpleNamespace(id=1, pregnancy_id=11, fetus_name="첫째", fetus_gender="UNKNOWN"),
                                                 SimpleNamespace(id=2, pregnancy_id=11, fetus_name="둘째", fetus_gender="FEMALE")]),
             counts=AsyncMock(return_value=dict(symptom_records=2, prenatal_records=3, month_schedules=1)),
@@ -31,11 +31,11 @@ class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
         self.now = datetime(2026, 11, 29, 12, tzinfo=KST)
 
     async def test_owner_is_checked_before_any_records(self):
-        self.repo.find_owned_pregnancy.return_value = None
+        self.repo.find_readable_pregnancy.return_value = None
         with self.assertRaises(HTTPException) as error:
             await self.service.get_home(99, 11, now=self.now)
         self.assertEqual(error.exception.status_code, 404)
-        self.repo.find_owned_pregnancy.assert_awaited_once_with(11, 99)
+        self.repo.find_readable_pregnancy.assert_awaited_once_with(11, 99)
         self.repo.find_fetuses.assert_not_awaited()
         self.repo.counts.assert_not_awaited()
         self.repo.upcoming.assert_not_awaited()
@@ -51,37 +51,37 @@ class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
         self.repo.counts.assert_awaited_once_with(11, datetime(2026, 11, 1, tzinfo=KST), datetime(2026, 12, 1, tzinfo=KST))
 
     async def test_saved_due_date_takes_priority(self):
-        self.repo.find_owned_pregnancy.return_value.pregnancy_due_date = datetime(2027, 2, 9, tzinfo=KST)
+        self.repo.find_readable_pregnancy.return_value.pregnancy_due_date = datetime(2027, 2, 9, tzinfo=KST)
         data = await self.service.get_home(7, 11, now=self.now)
         self.assertEqual(str(data.due_date), "2027-02-09")
 
     async def test_ended_pregnancy_stops_aging_and_has_no_upcoming(self):
-        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_status="BIRTH",
+        self.repo.find_readable_pregnancy.return_value = pregnancy(pregnancy_status="BIRTH",
             pregnancy_ended_on=datetime(2026, 11, 1, tzinfo=KST))
         data = await self.service.get_home(7, 11, now=self.now)
         self.assertEqual((data.gestational_weeks, data.gestational_days), (24, 3))
         self.repo.upcoming.assert_not_awaited()
 
     async def test_future_reference_cannot_produce_negative_week(self):
-        self.repo.find_owned_pregnancy.return_value.pregnancy_gestational_reference = self.now + timedelta(days=2)
+        self.repo.find_readable_pregnancy.return_value.pregnancy_gestational_reference = self.now + timedelta(days=2)
         data = await self.service.get_home(7, 11, now=self.now)
         self.assertEqual((data.gestational_weeks, data.gestational_days), (0, 0))
 
     async def test_entered_weeks_are_shown_and_grow_from_entry_date(self):
         # 2026-11-19에 20주 2일로 입력 -> 10일 뒤인 2026-11-29에는 21주 5일
-        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=20, pregnancy_gestational_days=2,
+        self.repo.find_readable_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=20, pregnancy_gestational_days=2,
             pregnancy_created_at=datetime(2026, 11, 19, 3, tzinfo=KST))
         data = await self.service.get_home(7, 11, now=self.now)
         self.assertEqual((data.gestational_weeks, data.gestational_days), (21, 5))
 
     async def test_weeks_updated_at_is_the_entry_date_when_present(self):
-        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=30, pregnancy_gestational_days=0,
+        self.repo.find_readable_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=30, pregnancy_gestational_days=0,
             pregnancy_created_at=datetime(2026, 6, 1, tzinfo=KST), pregnancy_weeks_updated_at=datetime(2026, 11, 29, 9, tzinfo=KST))
         data = await self.service.get_home(7, 11, now=self.now)
         self.assertEqual((data.gestational_weeks, data.gestational_days), (30, 0))
 
     async def test_entered_weeks_stop_growing_when_pregnancy_ended(self):
-        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_status="BIRTH", pregnancy_gestational_weeks=20,
+        self.repo.find_readable_pregnancy.return_value = pregnancy(pregnancy_status="BIRTH", pregnancy_gestational_weeks=20,
             pregnancy_gestational_days=0, pregnancy_created_at=datetime(2026, 11, 1, tzinfo=KST),
             pregnancy_ended_on=datetime(2026, 11, 8, tzinfo=KST))
         data = await self.service.get_home(7, 11, now=self.now)
@@ -89,7 +89,7 @@ class HomeServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_entered_weeks_move_due_date_and_schedule_weeks(self):
         # entered 20w2d on 2026-11-19 -> day 0 is 2026-06-30, due date is day 280
-        self.repo.find_owned_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=20, pregnancy_gestational_days=2,
+        self.repo.find_readable_pregnancy.return_value = pregnancy(pregnancy_gestational_weeks=20, pregnancy_gestational_days=2,
             pregnancy_created_at=datetime(2026, 11, 19, 3, tzinfo=KST))
         self.repo.upcoming.return_value = [dict(id=8, source="reservation", title="checkup",
             scheduled_at=self.now + timedelta(days=7), place=None)]
