@@ -9,6 +9,7 @@ from app.infrastructure.redis import start_redis_client
 from app.infrastructure.s3 import start_s3_client
 import app.model
 from app.api import admin_api, doctor_auth_api, ai_api, auth_api, map_api, prenatal_record_api, user_api, doctor_api, babyshop_api, community_api, pregnancy_api, s3_api
+from app.api.shop import router as shop_router
 from app.api.main_api import router as main_router
 from app.api.calender_api import router as calender_router
 from app.api.symptom_api import router as symptom_router
@@ -78,6 +79,7 @@ app.include_router(prenatal_record_api.router, prefix="/prenatal-records", tags=
 app.include_router(user_api.router, prefix="/users", tags=["users"])
 app.include_router(doctor_api.router, prefix="/doctors", tags=["doctors"])
 app.include_router(babyshop_api.router, prefix="/babyshop", tags=["babyshop"])
+app.include_router(shop_router, prefix="/babyshop", tags=["babyshop"])
 app.include_router(community_api.router, prefix="/communities", tags=["communities"])
 app.include_router(pregnancy_api.router, prefix="/pregnancies", tags=["pregnancies"])
 app.include_router(calender_router, prefix="/pregnancies", tags=["calenders"])

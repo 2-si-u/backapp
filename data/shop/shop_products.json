@@ -1,0 +1,877 @@
+[
+  {
+    "name": "F자 임산부 바디필로우",
+    "category": "mom",
+    "seller": "NESTEP SELECT",
+    "description": "엄마의 몸을 부드럽게 감싸는 포근 소재",
+    "price": 98400,
+    "original_price": 170000,
+    "images": [
+      "/assets/images/shop/products/1/1.webp",
+      "/assets/images/shop/products/1/2.webp",
+      "/assets/images/shop/products/1/3.webp",
+      "/assets/images/shop/products/1/4.webp",
+      "/assets/images/shop/products/1/5.webp"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/1/hd/01.jpg",
+      "/assets/images/shop/products/1/02.gif",
+      "/assets/images/shop/products/1/hd/03.jpg",
+      "/assets/images/shop/products/1/04.gif",
+      "/assets/images/shop/products/1/hd/05.jpg",
+      "/assets/images/shop/products/1/hd/06.jpg",
+      "/assets/images/shop/products/1/07.gif",
+      "/assets/images/shop/products/1/hd/08-1.jpg",
+      "/assets/images/shop/products/1/hd/08-2.jpg",
+      "/assets/images/shop/products/1/hd/08-3.jpg",
+      "/assets/images/shop/products/1/hd/08-4.jpg",
+      "/assets/images/shop/products/1/hd/09-1.jpg",
+      "/assets/images/shop/products/1/hd/09-2.jpg",
+      "/assets/images/shop/products/1/hd/09-3.jpg",
+      "/assets/images/shop/products/1/hd/09-4.jpg",
+      "/assets/images/shop/products/1/hd/10-1.jpg",
+      "/assets/images/shop/products/1/hd/10-2.jpg",
+      "/assets/images/shop/products/1/hd/11-1.jpg",
+      "/assets/images/shop/products/1/hd/11-2.jpg",
+      "/assets/images/shop/products/1/hd/12-1.jpg",
+      "/assets/images/shop/products/1/hd/12-2.jpg",
+      "/assets/images/shop/products/1/hd/12-3.jpg",
+      "/assets/images/shop/products/1/13.gif",
+      "/assets/images/shop/products/1/hd/14.jpg",
+      "/assets/images/shop/products/1/hd/15-1.jpg",
+      "/assets/images/shop/products/1/hd/15-2.jpg",
+      "/assets/images/shop/products/1/hd/16.jpg",
+      "/assets/images/shop/products/1/hd/17-1.jpg",
+      "/assets/images/shop/products/1/hd/17-2.jpg"
+    ],
+    "options": [
+      {
+        "name": "크림 아이보리",
+        "color_code": "#F1E9D8"
+      },
+      {
+        "name": "세이지 민트",
+        "color_code": "#B7C9B0"
+      }
+    ],
+    "features": [
+      {
+        "title": "포근하게 감싸는 F자 곡선",
+        "description": "배와 허리, 다리까지 한 번에 받쳐 줘요."
+      },
+      {
+        "title": "손끝에 닿는 부드러운 촉감",
+        "description": "순면 100% 겉감으로 피부에 순해요."
+      },
+      {
+        "title": "분리해서 관리하는 커버",
+        "description": "지퍼 분리형으로 세탁이 간편해요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "F자 임산부 바디필로우"
+      },
+      {
+        "label": "구성",
+        "value": "바디필로우 1개 + 분리형 커버 1개"
+      },
+      {
+        "label": "색상",
+        "value": "크림 아이보리 / 세이지 민트"
+      },
+      {
+        "label": "크기",
+        "value": "약 140 × 80 cm"
+      },
+      {
+        "label": "소재",
+        "value": "커버: 면 100% / 충전재: 폴리에스터 100%"
+      },
+      {
+        "label": "관리 방법",
+        "value": "커버 분리 후 단독 세탁 (찬물)"
+      }
+    ]
+  },
+  {
+    "name": "아토맘 튼살크림 150ml",
+    "category": "mom",
+    "seller": "ATOPALM",
+    "description": "임신 중 늘어나는 피부를 위한 보습 크림",
+    "price": 25500,
+    "original_price": 30000,
+    "images": [
+      "/assets/images/shop/products/2/2.jpg"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/2/hd/1-1.jpg",
+      "/assets/images/shop/products/2/hd/1-2.jpg",
+      "/assets/images/shop/products/2/hd/1-3.jpg",
+      "/assets/images/shop/products/2/hd/1-4.jpg",
+      "/assets/images/shop/products/2/hd/1-5.jpg",
+      "/assets/images/shop/products/2/hd/1-6.jpg",
+      "/assets/images/shop/products/2/hd/1-7.jpg",
+      "/assets/images/shop/products/2/hd/1-8.jpg",
+      "/assets/images/shop/products/2/hd/1-9.jpg",
+      "/assets/images/shop/products/2/hd/1-10.jpg"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#FBE4EA"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "아토맘 튼살크림 150ml"
+      },
+      {
+        "label": "브랜드",
+        "value": "ATOPALM"
+      },
+      {
+        "label": "용량",
+        "value": "상세 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "블룸마터니티 제로 임산부 복대",
+    "category": "clothes",
+    "seller": "BLOOM",
+    "description": "배를 편안하게 받쳐 주는 임산부 복대",
+    "price": 18900,
+    "original_price": 45000,
+    "images": [
+      "/assets/images/shop/products/3/1.jpg"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/3/hd/3.jpg",
+      "/assets/images/shop/products/3/hd/2-1.jpg",
+      "/assets/images/shop/products/3/hd/2-2.jpg",
+      "/assets/images/shop/products/3/4.mp4",
+      "/assets/images/shop/products/3/5.mp4",
+      "/assets/images/shop/products/3/6.mp4",
+      "/assets/images/shop/products/3/7.mp4",
+      "/assets/images/shop/products/3/8.mp4",
+      "/assets/images/shop/products/3/9.mp4",
+      "/assets/images/shop/products/3/10.mp4",
+      "/assets/images/shop/products/3/hd/11-1.jpg",
+      "/assets/images/shop/products/3/hd/11-2.jpg"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#FBEFE6"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "블룸마터니티 제로 임산부 복대"
+      },
+      {
+        "label": "브랜드",
+        "value": "BLOOM"
+      },
+      {
+        "label": "사이즈",
+        "value": "상세 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "임산부 압박밴드",
+    "category": "clothes",
+    "seller": "NESTEP SELECT",
+    "description": "하루 종일 가볍게 입는 종아리 슬리브",
+    "price": 20000,
+    "original_price": 35000,
+    "images": [
+      "/assets/images/shop/products/4/11.jpg",
+      "/assets/images/shop/products/4/10.jpg",
+      "/assets/images/shop/products/4/3.gif",
+      "/assets/images/shop/products/4/4.gif"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/4/hd/1-1.jpg",
+      "/assets/images/shop/products/4/hd/1-2.jpg",
+      "/assets/images/shop/products/4/hd/1-3.jpg",
+      "/assets/images/shop/products/4/hd/2-1.jpg",
+      "/assets/images/shop/products/4/hd/2-2.jpg",
+      "/assets/images/shop/products/4/hd/2-3.jpg",
+      "/assets/images/shop/products/4/hd/5-1.jpg",
+      "/assets/images/shop/products/4/hd/5-2.jpg",
+      "/assets/images/shop/products/4/hd/6-1.jpg",
+      "/assets/images/shop/products/4/hd/6-2.jpg",
+      "/assets/images/shop/products/4/hd/7-1.jpg",
+      "/assets/images/shop/products/4/hd/7-2.jpg",
+      "/assets/images/shop/products/4/hd/7-3.jpg",
+      "/assets/images/shop/products/4/hd/8-1.jpg",
+      "/assets/images/shop/products/4/hd/8-2.jpg",
+      "/assets/images/shop/products/4/hd/9.jpg"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#F4EBDD"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "임산부 압박밴드"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "사이즈",
+        "value": "상세 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "기능성 임산부치약 치주염 치약",
+    "category": "bath",
+    "seller": "FINEFRA",
+    "description": "임신 중 구강 관리를 위한 치약",
+    "price": 14900,
+    "original_price": 30000,
+    "images": [
+      "/assets/images/shop/products/5/9.webp"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/5/hd/1.jpg",
+      "/assets/images/shop/products/5/hd/2.jpg",
+      "/assets/images/shop/products/5/hd/3.jpg",
+      "/assets/images/shop/products/5/hd/4.jpg",
+      "/assets/images/shop/products/5/hd/5.jpg",
+      "/assets/images/shop/products/5/hd/6.jpg",
+      "/assets/images/shop/products/5/hd/7.jpg",
+      "/assets/images/shop/products/5/hd/8.jpg"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#E9F1F8"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "기능성 임산부치약 치주염 치약"
+      },
+      {
+        "label": "브랜드",
+        "value": "FINEFRA"
+      },
+      {
+        "label": "용량",
+        "value": "상세 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "제왕절개 복대 + 휴대폰 포켓",
+    "category": "clothes",
+    "seller": "NESTEP SELECT",
+    "description": "허리를 단단하게 지지해 주는 보호대",
+    "price": 23900,
+    "original_price": 60000,
+    "images": [
+      "/assets/images/shop/products/6/1.webp",
+      "/assets/images/shop/products/6/2.webp",
+      "/assets/images/shop/products/6/3.webp",
+      "/assets/images/shop/products/6/4.webp",
+      "/assets/images/shop/products/6/5.webp",
+      "/assets/images/shop/products/6/7.webp"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/6/hd/1.jpg",
+      "/assets/images/shop/products/6/hd/2.jpg",
+      "/assets/images/shop/products/6/hd/3.jpg",
+      "/assets/images/shop/products/6/hd/4.jpg",
+      "/assets/images/shop/products/6/hd/5.jpg",
+      "/assets/images/shop/products/6/hd/7.jpg"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#EDEDED"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "제왕절개 복대 + 휴대폰 포켓"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "사이즈",
+        "value": "상세 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "임산부 트리트먼트 세트",
+    "category": "bath",
+    "seller": "SONAEL",
+    "description": "촉촉하게 씻어 주는 바디워시 2종 세트",
+    "price": 59900,
+    "original_price": 86000,
+    "images": [
+      "/assets/images/shop/products/7/1.png"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/7/2.gif",
+      "/assets/images/shop/products/7/3.gif",
+      "/assets/images/shop/products/7/hd/4-1.jpg",
+      "/assets/images/shop/products/7/hd/4-2.jpg",
+      "/assets/images/shop/products/7/5.gif",
+      "/assets/images/shop/products/7/7.gif",
+      "/assets/images/shop/products/7/8.gif",
+      "/assets/images/shop/products/7/9.gif",
+      "/assets/images/shop/products/7/hd/10-1.jpg",
+      "/assets/images/shop/products/7/hd/10-2.jpg",
+      "/assets/images/shop/products/7/11.gif"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#FBE4E0"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "임산부 트리트먼트 세트"
+      },
+      {
+        "label": "브랜드",
+        "value": "SONAEL"
+      },
+      {
+        "label": "구성",
+        "value": "바디워시 2종"
+      }
+    ]
+  },
+  {
+    "name": "슬림라이트 손목 보호대",
+    "category": "clothes",
+    "seller": "Mothersbaby",
+    "description": "가볍게 착용하는 산모 손목보호대",
+    "price": 20000,
+    "original_price": 30000,
+    "images": [
+      "/assets/images/shop/products/8/9.jpg",
+      "/assets/images/shop/products/8/7.jpg",
+      "/assets/images/shop/products/8/8.jpg"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/8/hd/1.jpg",
+      "/assets/images/shop/products/8/hd/2.jpg",
+      "/assets/images/shop/products/8/hd/3.jpg",
+      "/assets/images/shop/products/8/hd/4-1.jpg",
+      "/assets/images/shop/products/8/hd/4-2.jpg",
+      "/assets/images/shop/products/8/hd/5-1.jpg",
+      "/assets/images/shop/products/8/hd/5-2.jpg",
+      "/assets/images/shop/products/8/hd/6.jpg"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#F6EEE4"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "슬림라이트 손목 보호대"
+      },
+      {
+        "label": "브랜드",
+        "value": "Mothersbaby"
+      },
+      {
+        "label": "사이즈",
+        "value": "상세 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "에어 사각 방석",
+    "category": "mom",
+    "seller": "NESTEP SELECT",
+    "description": "앉아 있는 시간을 편안하게 해 주는 방석",
+    "price": 19000,
+    "original_price": 24000,
+    "images": [
+      "/assets/images/shop/products/9/1.jpg",
+      "/assets/images/shop/products/9/4.gif",
+      "/assets/images/shop/products/9/7.gif"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/9/hd/2-1.jpg",
+      "/assets/images/shop/products/9/hd/2-2.jpg",
+      "/assets/images/shop/products/9/hd/3-1.jpg",
+      "/assets/images/shop/products/9/hd/3-2.jpg",
+      "/assets/images/shop/products/9/hd/5-1.jpg",
+      "/assets/images/shop/products/9/hd/5-2.jpg",
+      "/assets/images/shop/products/9/hd/6.jpg",
+      "/assets/images/shop/products/9/hd/8-1.jpg",
+      "/assets/images/shop/products/9/hd/8-2.jpg",
+      "/assets/images/shop/products/9/hd/9.jpg"
+    ],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#EFEAE4"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "에어 사각 방석"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "형태",
+        "value": "도넛형"
+      }
+    ]
+  },
+  {
+    "name": "아기 욕조 온도 감지 논슬립 욕조",
+    "category": "bath",
+    "seller": "NESTEP SELECT",
+    "description": "물 온도 확인부터 미끄럼 걱정까지 덜어 주는 아기 욕조",
+    "price": 39800,
+    "original_price": 44200,
+    "images": [
+      "/assets/images/shop/products/10/hd/1-thumb.jpg"
+    ],
+    "detail_images": [
+      "/assets/images/shop/products/10/hd/2-1.jpg",
+      "/assets/images/shop/products/10/hd/2-2.jpg",
+      "/assets/images/shop/products/10/hd/2-3.jpg",
+      "/assets/images/shop/products/10/hd/2-4.jpg",
+      "/assets/images/shop/products/10/hd/2-5.jpg",
+      "/assets/images/shop/products/10/hd/2-6.jpg",
+      "/assets/images/shop/products/10/hd/2-7.jpg",
+      "/assets/images/shop/products/10/hd/2-8.jpg",
+      "/assets/images/shop/products/10/hd/2-9.jpg"
+    ],
+    "options": [
+      {
+        "name": "라떼베이지",
+        "color_code": "#E6DDCF"
+      },
+      {
+        "name": "그레이",
+        "color_code": "#C9CCCE"
+      },
+      {
+        "name": "아이보리",
+        "color_code": "#F6F3EA"
+      }
+    ],
+    "features": [
+      {
+        "title": "안심하고 고르는 소재",
+        "description": "KC 인증을 확인한 국내 생산 제품이에요."
+      },
+      {
+        "title": "미끄럼을 줄이는 논슬립 구조",
+        "description": "바닥의 엉덩이 범퍼가 아기의 몸을 받쳐 흘러내림을 줄여 줘요."
+      },
+      {
+        "title": "온도 감지와 간편한 관리",
+        "description": "물 온도를 확인하기 쉽고, 빠른 배수로 세척과 건조가 편해요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "아기 욕조 온도 감지 논슬립 욕조"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "색상",
+        "value": "라떼베이지 / 그레이 / 아이보리"
+      },
+      {
+        "label": "사용 대상",
+        "value": "신생아부터 유아기까지"
+      },
+      {
+        "label": "제조국",
+        "value": "대한민국"
+      },
+      {
+        "label": "인증",
+        "value": "KC 인증 (상세 이미지의 인증 정보 참고)"
+      },
+      {
+        "label": "관리 방법",
+        "value": "사용 후 물을 비우고 부드러운 스펀지로 헹군 뒤 그늘에서 건조"
+      }
+    ]
+  },
+  {
+    "name": "밤보드림 아이 기저귀 1박스",
+    "category": "bath",
+    "seller": "NESTEP SELECT",
+    "description": "밤보드림 아이 기저귀 1박스",
+    "price": 89000,
+    "original_price": 150000,
+    "images": [
+      "/assets/images/shop/products/11/hd/1-thumb.jpg"
+    ],
+    "detail_images": [],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#F1ECF4"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "밤보드림 아이 기저귀 1박스"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "구성",
+        "value": "상품 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "데일리 모이스처 바디로션",
+    "category": "bath",
+    "seller": "NESTEP SELECT",
+    "description": "데일리 모이스처 바디로션",
+    "price": 25500,
+    "original_price": 30000,
+    "images": [
+      "/assets/images/shop/products/12/hd/1-thumb.jpg"
+    ],
+    "detail_images": [],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#F4EEE8"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "데일리 모이스처 바디로션"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "구성",
+        "value": "상품 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "별빛 코튼 이중 거즈 블랭킷",
+    "category": "sleep",
+    "seller": "NESTEP SELECT",
+    "description": "별빛 코튼 이중 거즈 블랭킷",
+    "price": 25600,
+    "original_price": 32000,
+    "images": [
+      "/assets/images/shop/products/13/hd/1-thumb.jpg"
+    ],
+    "detail_images": [],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#F7F0DC"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "별빛 코튼 이중 거즈 블랭킷"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "구성",
+        "value": "상품 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "마이 퍼스트 테디 베어",
+    "category": "gift",
+    "seller": "NESTEP SELECT",
+    "description": "마이 퍼스트 테디 베어",
+    "price": 28800,
+    "original_price": 36000,
+    "images": [
+      "/assets/images/shop/products/14/hd/1-thumb.jpg"
+    ],
+    "detail_images": [],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#F4EAE0"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "마이 퍼스트 테디 베어"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "구성",
+        "value": "상품 이미지 참고"
+      }
+    ]
+  },
+  {
+    "name": "소프트 거즈 손수건 2종",
+    "category": "feeding",
+    "seller": "NESTEP SELECT",
+    "description": "소프트 거즈 손수건 2종",
+    "price": 16000,
+    "original_price": 20000,
+    "images": [
+      "/assets/images/shop/products/15/hd/1-thumb.jpg"
+    ],
+    "detail_images": [],
+    "options": [
+      {
+        "name": "기본",
+        "color_code": "#EDF0E8"
+      }
+    ],
+    "features": [
+      {
+        "title": "까다로운 기준으로 고른 소재",
+        "description": "피부에 닿는 부분까지 꼼꼼하게 확인했어요."
+      },
+      {
+        "title": "손쉽게 관리하는 구조",
+        "description": "분리 세탁이 가능해 늘 청결하게 사용해요."
+      },
+      {
+        "title": "엄마와 아기 모두를 위한 설계",
+        "description": "하루의 순간마다 편안함을 더했어요."
+      }
+    ],
+    "specs": [
+      {
+        "label": "상품명",
+        "value": "소프트 거즈 손수건 2종"
+      },
+      {
+        "label": "브랜드",
+        "value": "NESTEP SELECT"
+      },
+      {
+        "label": "구성",
+        "value": "상품 이미지 참고"
+      }
+    ]
+  }
+]
