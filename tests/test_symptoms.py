@@ -1,6 +1,6 @@
 """증상 기록(오늘) 권한·검증·하루 한 건 upsert 검사. 실회원 데이터는 쓰지 않습니다."""
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -55,6 +55,26 @@ class SymptomServiceTests(unittest.IsolatedAsyncioTestCase):
         await self.service.save_today(7, 11, SymptomTodaySaveDTO(**payload()))
         self.repo.update_record.assert_awaited_once()
         self.repo.add_record.assert_not_awaited()
+
+    async def test_past_date_updates_existing_record_only(self):
+        yesterday = (datetime.now(KST) - timedelta(days=1)).date()
+        self.repo.find_record_between.return_value = record(preg_record_date=datetime.now(KST) - timedelta(days=1))
+        await self.service.save_today(7, 11, SymptomTodaySaveDTO(**payload(record_date=yesterday)))
+        self.repo.update_record.assert_awaited_once()
+        self.repo.add_record.assert_not_awaited()
+
+    async def test_past_date_without_record_is_404(self):
+        yesterday = (datetime.now(KST) - timedelta(days=1)).date()
+        with self.assertRaises(HTTPException) as error:
+            await self.service.save_today(7, 11, SymptomTodaySaveDTO(**payload(record_date=yesterday)))
+        self.assertEqual(error.exception.status_code, 404)
+        self.repo.add_record.assert_not_awaited()
+
+    async def test_future_date_is_400(self):
+        tomorrow = (datetime.now(KST) + timedelta(days=1)).date()
+        with self.assertRaises(HTTPException) as error:
+            await self.service.save_today(7, 11, SymptomTodaySaveDTO(**payload(record_date=tomorrow)))
+        self.assertEqual(error.exception.status_code, 400)
 
     async def test_ended_pregnancy_is_read_only(self):
         self.repo.find_owned_pregnancy.return_value = SimpleNamespace(

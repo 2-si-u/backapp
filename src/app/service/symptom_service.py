@@ -83,13 +83,19 @@ class SymptomService:
             writable=self._is_writable(pregnancy),
         )
 
-    # 2. 오늘의 증상 기록 저장 (오늘 기록이 있으면 수정, 없으면 새로 등록 - 하루 한 건)
+    # 2. 증상 기록 저장 (하루 한 건)
+    #    - record_date 가 없거나 오늘이면: 오늘 기록이 있으면 수정, 없으면 새로 등록
+    #    - record_date 가 지난 날짜면: 그날 이미 있는 기록만 수정 (지난 날짜의 기록을 새로 만들지는 않는다)
     async def save_today(self, user_id: int, pregnancy_id: int, dto: SymptomTodaySaveDTO) -> SymptomRecordResponseDTO:
         pregnancy = await self._get_owned_pregnancy(user_id, pregnancy_id)
         if not self._is_writable(pregnancy):
             raise HTTPException(status_code=409, detail="종료된 임신의 증상 기록은 수정할 수 없습니다.")
         now = datetime.now(KST)
-        start, end = _day_bounds(now.date())
+        today = now.date()
+        target_day = dto.record_date or today
+        if target_day > today:
+            raise HTTPException(status_code=400, detail="미래 날짜의 증상은 기록할 수 없습니다.")
+        start, end = _day_bounds(target_day)
         values = dict(
             preg_record_memo=dto.memo,
             preg_record_condition=dto.condition.value,
@@ -98,30 +104,11 @@ class SymptomService:
         )
         record = await self.repo.find_record_between(pregnancy_id, start, end)
         if record is None:
+            if target_day != today:
+                raise HTTPException(status_code=404, detail="해당 날짜의 증상 기록을 찾을 수 없습니다.")
             record = await self.repo.add_record(pregnancy_id=pregnancy_id, preg_record_date=now, **values)
         else:
             record = await self.repo.update_record(record, **values)
-        symptom_types = [s.value for s in dto.symptoms]
-        await self.repo.replace_symptoms(record.id, symptom_types)
-        await self.repo.save()
-        return self._to_response(record, symptom_types)
-
-    # 2-1. 지정한 날짜(기록 ID)의 증상 기록 수정 (기록 날짜는 바꾸지 않고 내용만 고친다)
-    async def update_record(self, user_id: int, pregnancy_id: int, record_id: int,
-                            dto: SymptomTodaySaveDTO) -> SymptomRecordResponseDTO:
-        pregnancy = await self._get_owned_pregnancy(user_id, pregnancy_id)
-        if not self._is_writable(pregnancy):
-            raise HTTPException(status_code=409, detail="종료된 임신의 증상 기록은 수정할 수 없습니다.")
-        record = await self.repo.find_record(pregnancy_id, record_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="증상 기록을 찾을 수 없습니다.")
-        record = await self.repo.update_record(
-            record,
-            preg_record_memo=dto.memo,
-            preg_record_condition=dto.condition.value,
-            preg_record_survey_version=SURVEY_VERSION,
-            preg_record_survey_answers=dump_survey_answers(dto.intensities),
-        )
         symptom_types = [s.value for s in dto.symptoms]
         await self.repo.replace_symptoms(record.id, symptom_types)
         await self.repo.save()
