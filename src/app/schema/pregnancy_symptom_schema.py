@@ -28,6 +28,8 @@ class SymptomTodaySaveDTO(BaseModel):
     symptoms: list[PregSymptomType] = Field(default_factory=list)   # STEP 2: 증상 (복수 선택, 없으면 "증상 없음")
     intensities: dict[PregSymptomType, int] = Field(default_factory=dict)  # STEP 3: 증상별 강도 (1~5)
     memo: str | None = Field(default=None, max_length=MEMO_MAX_LENGTH)     # STEP 4: 추가 메모
+    # 수정할 기록 날짜 (한국 시간). 없으면 오늘 기록을 저장한다. 지난 날짜면 그날 이미 있는 기록만 수정한다.
+    record_date: date | None = None
 
     # 중복 선택된 증상은 하나로 합치되 선택 순서는 유지한다.
     @field_validator("symptoms")
