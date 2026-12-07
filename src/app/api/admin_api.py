@@ -1,12 +1,16 @@
+import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
+from sqlalchemy.exc import IntegrityError
+from app.model.admin_account_model import AdminAccount
 from app.model.doctor_model import Doctor
 from app.model.doctor_verification_review_model import DoctorVerificationReview
 from app.model.clinical_record_access_model import ClinicalRecordAccess, ClinicalRecordAccessEvent
@@ -25,7 +29,7 @@ from app.model.user_model import User
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.doctor_verification_schema import AdminLoginDTO, DoctorReviewDTO
 from app.service.admin_auth_service import (ADMIN_COOKIE, ADMIN_TTL, AdminAuthService, admin_key,
-    admin_secure, check_admin_origin, get_admin_auth_service, require_admin)
+    admin_secure, check_admin_origin, password_hash, get_admin_auth_service, require_admin)
 from app.service.doctor_license_storage import DoctorLicenseStorage, get_doctor_license_storage
 from app.service.doctor_verification_service import DoctorVerificationService
 
@@ -51,6 +55,46 @@ async def login(values: AdminLoginDTO, request: Request, service: AdminAuthServi
 @router.get("/session")
 async def session(username: str = Depends(require_admin)):
     return response({"username": username})
+
+
+class AdminCreateDTO(BaseModel):
+    model_config = {"extra": "forbid"}
+    username: str = Field(pattern=r"^[a-z0-9._-]{4,32}$")
+    name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=10, max_length=128)
+    role: Literal["SUPER", "REVIEWER", "OPERATOR", "AUDITOR"]
+
+
+def admin_account_data(a):
+    return {"username": a.username, "name": a.name, "role": a.role, "is_active": a.is_active, "created_at": iso(a.created_at)}
+
+
+@router.post("/admins")
+async def create_admin(values: AdminCreateDTO, request: Request, username: str = Depends(require_admin),
+        service: AdminAuthService = Depends(get_admin_auth_service), db: AsyncSession = Depends(get_postgresql_db)):
+    check_admin_origin(request)
+    if not await service.is_super(username):
+        raise HTTPException(403, "관리자 계정을 만들 권한이 없습니다.")
+    if values.username == os.getenv("ADMIN_USERNAME"):
+        raise HTTPException(409, "이미 사용 중인 아이디입니다.")
+    account = AdminAccount(username=values.username, name=values.name.strip(), role=values.role,
+        password_hash=await run_in_threadpool(password_hash, values.password), created_by=username)
+    db.add(account)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "이미 사용 중인 아이디입니다.")
+    return response(admin_account_data(account), "관리자 계정 생성 완료")
+
+
+@router.get("/admins")
+async def list_admins(username: str = Depends(require_admin), service: AdminAuthService = Depends(get_admin_auth_service),
+        db: AsyncSession = Depends(get_postgresql_db)):
+    if not await service.is_super(username):
+        raise HTTPException(403, "관리자 계정을 볼 권한이 없습니다.")
+    rows = (await db.scalars(select(AdminAccount).order_by(AdminAccount.id.desc()))).all()
+    return response({"items": [admin_account_data(a) for a in rows]})
 
 
 @router.post("/logout")

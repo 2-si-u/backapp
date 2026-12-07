@@ -30,3 +30,4 @@ from .user_notification_model import UserNotification
 from .post_extra_model import (
     PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
 )
+from .admin_account_model import AdminAccount
