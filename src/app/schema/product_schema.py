@@ -15,7 +15,7 @@ class ProductVO(BaseModel):
     product_price: int
 
 
-# 오늘의 인기상품 한 건 (프론트 PopularProduct)
+# 오늘의 인기상품
 class PopularProductDTO(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
 

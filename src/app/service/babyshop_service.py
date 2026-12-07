@@ -11,7 +11,6 @@ SALES_WINDOW = timedelta(days=1)  # 기준 시각 직전 24시간의 주문을 �
 POPULAR_PRODUCT_LIMIT = 5
 
 
-# 가장 최근에 지난 09:00 KST
 def popular_base_time(now: datetime) -> datetime:
     local = now.astimezone(KST)
     base = local.replace(hour=REFRESH_HOUR, minute=0, second=0, microsecond=0)
@@ -30,7 +29,7 @@ class BabyshopService:
                 id=product.id,
                 rank=rank,
                 name=product.name,
-                discount_rate=0,  # products 테이블에 할인 정보가 없습니다.
+                discount_rate=0,  
                 price=product.product_price,
                 thumbnail_url=product.product_image_url,
             )
