@@ -187,7 +187,14 @@ class SymptomService:
         previous = await self.repo.find_neighbor_record(pregnancy_id, day_start, previous=True)
         following = await self.repo.find_neighbor_record(pregnancy_id, day_end, previous=False)
         neighbors = [n for n in (previous, following) if n is not None]
-        types = await self.repo.find_symptom_types([r.id for r in week_records] + [n.id for n in neighbors])
+        # 반복 증상 안내("복통이 이번 주 N번")는 열어 본 기록 날짜가 아니라 "오늘 포함 최근 7일"을 공통 기준으로 센다.
+        # (7칸 컨디션 줄 week 는 위의 기록 날짜 기준 그대로 둔다.)
+        today = datetime.now(KST).date()
+        count_start = _day_bounds(today - timedelta(days=WEEK_DAYS - 1))[0]
+        count_end = _day_bounds(today)[1]
+        count_records = await self.repo.find_records_between(pregnancy_id, count_start, count_end)
+        types = await self.repo.find_symptom_types(
+            [r.id for r in week_records] + [r.id for r in count_records] + [n.id for n in neighbors])
 
         by_day = {r.preg_record_date.astimezone(KST).date(): r for r in week_records}
         week = []
@@ -199,9 +206,9 @@ class SymptomService:
                 condition=found.preg_record_condition if found else None,
             ))
 
-        # 이 기록의 증상 중 이번 주(7일)에 가장 많이 기록된 증상
+        # 이 기록의 증상 중 최근 7일(오늘 포함)에 가장 많이 기록된 증상
         week_counts: dict[str, int] = {}
-        for week_record in week_records:
+        for week_record in count_records:
             for symptom_type in types.get(week_record.id, []):
                 week_counts[symptom_type] = week_counts.get(symptom_type, 0) + 1
         own_types = types.get(record.id, [])
