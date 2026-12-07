@@ -83,13 +83,19 @@ class SymptomService:
             writable=self._is_writable(pregnancy),
         )
 
-    # 2. 오늘의 증상 기록 저장 (오늘 기록이 있으면 수정, 없으면 새로 등록 - 하루 한 건)
+    # 2. 증상 기록 저장 (하루 한 건)
+    #    - record_date 가 없거나 오늘이면: 오늘 기록이 있으면 수정, 없으면 새로 등록
+    #    - record_date 가 지난 날짜면: 그날 이미 있는 기록만 수정 (지난 날짜의 기록을 새로 만들지는 않는다)
     async def save_today(self, user_id: int, pregnancy_id: int, dto: SymptomTodaySaveDTO) -> SymptomRecordResponseDTO:
         pregnancy = await self._get_owned_pregnancy(user_id, pregnancy_id)
         if not self._is_writable(pregnancy):
             raise HTTPException(status_code=409, detail="종료된 임신의 증상 기록은 수정할 수 없습니다.")
         now = datetime.now(KST)
-        start, end = _day_bounds(now.date())
+        today = now.date()
+        target_day = dto.record_date or today
+        if target_day > today:
+            raise HTTPException(status_code=400, detail="미래 날짜의 증상은 기록할 수 없습니다.")
+        start, end = _day_bounds(target_day)
         values = dict(
             preg_record_memo=dto.memo,
             preg_record_condition=dto.condition.value,
@@ -98,6 +104,8 @@ class SymptomService:
         )
         record = await self.repo.find_record_between(pregnancy_id, start, end)
         if record is None:
+            if target_day != today:
+                raise HTTPException(status_code=404, detail="해당 날짜의 증상 기록을 찾을 수 없습니다.")
             record = await self.repo.add_record(pregnancy_id=pregnancy_id, preg_record_date=now, **values)
         else:
             record = await self.repo.update_record(record, **values)
@@ -179,7 +187,14 @@ class SymptomService:
         previous = await self.repo.find_neighbor_record(pregnancy_id, day_start, previous=True)
         following = await self.repo.find_neighbor_record(pregnancy_id, day_end, previous=False)
         neighbors = [n for n in (previous, following) if n is not None]
-        types = await self.repo.find_symptom_types([r.id for r in week_records] + [n.id for n in neighbors])
+        # 반복 증상 안내("복통이 이번 주 N번")는 열어 본 기록 날짜가 아니라 "오늘 포함 최근 7일"을 공통 기준으로 센다.
+        # (7칸 컨디션 줄 week 는 위의 기록 날짜 기준 그대로 둔다.)
+        today = datetime.now(KST).date()
+        count_start = _day_bounds(today - timedelta(days=WEEK_DAYS - 1))[0]
+        count_end = _day_bounds(today)[1]
+        count_records = await self.repo.find_records_between(pregnancy_id, count_start, count_end)
+        types = await self.repo.find_symptom_types(
+            [r.id for r in week_records] + [r.id for r in count_records] + [n.id for n in neighbors])
 
         by_day = {r.preg_record_date.astimezone(KST).date(): r for r in week_records}
         week = []
@@ -191,9 +206,9 @@ class SymptomService:
                 condition=found.preg_record_condition if found else None,
             ))
 
-        # 이 기록의 증상 중 이번 주(7일)에 가장 많이 기록된 증상
+        # 이 기록의 증상 중 최근 7일(오늘 포함)에 가장 많이 기록된 증상
         week_counts: dict[str, int] = {}
-        for week_record in week_records:
+        for week_record in count_records:
             for symptom_type in types.get(week_record.id, []):
                 week_counts[symptom_type] = week_counts.get(symptom_type, 0) + 1
         own_types = types.get(record.id, [])

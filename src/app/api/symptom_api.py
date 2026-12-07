@@ -61,7 +61,7 @@ async def get_symptom_today(
     return ApiResponseDTO(success=True, message="오늘의 증상 기록 조회 성공", data=result)
 
 
-# 오늘의 증상 기록 저장: 오늘 기록이 있으면 수정, 없으면 등록
+# 증상 기록 저장: 오늘 기록이 있으면 수정, 없으면 등록. body 의 record_date 가 지난 날짜면 그날 기록을 수정
 @router.put("/{pregnancy_id}/symptoms/today", response_model=ApiResponseDTO[SymptomRecordResponseDTO])
 async def save_symptom_today(
     dto: SymptomTodaySaveDTO,
