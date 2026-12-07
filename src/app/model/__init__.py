@@ -32,3 +32,4 @@ from .appointment_reminder_model import AppointmentReminder
 from .post_extra_model import (
     PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
 )
+from .admin_account_model import AdminAccount
