@@ -44,6 +44,23 @@ def _author_tag(db_category: str) -> str:
     return WRITER_TYPE_LABELS[_writer_type(db_category)]
 
 
+# 작성·수정 요청의 첨부(사진, 동영상, 장소 좌표, 투표 설정) 행. 수정할 때는 남긴 첨부 뒤 순번부터 붙인다.
+def _attachments(dto, photo_start: int = 0, video_start: int = 0) -> list:
+    attachments: list = [
+        PostPhoto(photo_key=p.key, photo_url=p.url, thumb_url=p.thumb_url, photo_order=i)
+        for i, p in enumerate(dto.photos, start=photo_start)
+    ]
+    attachments += [
+        PostVideo(video_key=v.key, video_url=v.url, video_duration=v.duration, video_order=i)
+        for i, v in enumerate(dto.videos, start=video_start)
+    ]
+    if dto.place and dto.place.latitude is not None:
+        attachments.append(PostPlaceCoord(latitude=dto.place.latitude, longitude=dto.place.longitude))
+    if dto.poll:
+        attachments.append(PostPollSetting(allow_multiple=dto.poll.allow_multiple))
+    return attachments
+
+
 class CommunityService:
     def __init__(self, repo: CommunityRepository, redis_repo: RedisRepository, s3_service: S3Service):
         self.repo = repo
@@ -73,19 +90,7 @@ class CommunityService:
             poll_question=dto.poll.question.strip() if dto.poll else None,
             poll_options=dto.poll.options if dto.poll else None,
         )
-        attachments: list = [
-            PostPhoto(photo_key=p.key, photo_url=p.url, thumb_url=p.thumb_url, photo_order=i)
-            for i, p in enumerate(dto.photos)
-        ]
-        attachments += [
-            PostVideo(video_key=v.key, video_url=v.url, video_duration=v.duration, video_order=i)
-            for i, v in enumerate(dto.videos)
-        ]
-        if dto.place and dto.place.latitude is not None:
-            attachments.append(PostPlaceCoord(latitude=dto.place.latitude, longitude=dto.place.longitude))
-        if dto.poll:
-            attachments.append(PostPollSetting(allow_multiple=dto.poll.allow_multiple))
-        created = await self.repo.create_post(post, extra, attachments)
+        created = await self.repo.create_post(post, extra, _attachments(dto))
         return int(created.id)
 
     async def get_edit_post(self, post_id: int, user_id: int) -> PostEditDTO:
@@ -129,6 +134,8 @@ class CommunityService:
     # S3 의 파일은 지우지 않는다. key 는 클라이언트가 보낸 값이라, 그대로 삭제하면 다른 곳의 파일이 지워질 수 있다.
     async def update_post(self, post_id: int, user_id: int, dto: PostUpdateDTO) -> None:
         await self._require_owner(post_id, user_id)
+        # 글 행을 잠근 뒤에 투표 참여 여부를 확인한다. 확인과 저장 사이에 다른 사람이 투표하지 못한다.
+        await self.repo.lock_post(post_id)
         extra = await self.repo.get_extra(post_id)
         photos = await self.repo.get_photos(post_id)
         videos = await self.repo.get_videos(post_id)
@@ -162,18 +169,7 @@ class CommunityService:
         # 새 첨부는 남긴 첨부 뒤에 붙인다.
         photo_start = max((p.photo_order for p in photos if p.id in keep_photos), default=-1) + 1
         video_start = max((v.video_order for v in videos if v.id in keep_videos), default=-1) + 1
-        attachments: list = [
-            PostPhoto(photo_key=p.key, photo_url=p.url, thumb_url=p.thumb_url, photo_order=i)
-            for i, p in enumerate(dto.photos, start=photo_start)
-        ]
-        attachments += [
-            PostVideo(video_key=v.key, video_url=v.url, video_duration=v.duration, video_order=i)
-            for i, v in enumerate(dto.videos, start=video_start)
-        ]
-        if dto.place and dto.place.latitude is not None:
-            attachments.append(PostPlaceCoord(latitude=dto.place.latitude, longitude=dto.place.longitude))
-        if dto.poll:
-            attachments.append(PostPollSetting(allow_multiple=allow_multiple))
+        attachments = _attachments(dto, photo_start, video_start)
 
         db_category = CATEGORY_TO_ENUM[dto.category].value
         post_values = {
@@ -189,7 +185,8 @@ class CommunityService:
     async def delete_post(self, post_id: int, user_id: int) -> None:
         await self._require_owner(post_id, user_id)
         # 목록·상세는 게시중(POSTING)만 보여 주므로, 상태를 바꾸면 화면에서 사라진다.
-        await self.repo.set_post_status(post_id, PostStatus.DELETED.value, datetime.now(KST))
+        if not await self.repo.set_post_status(post_id, PostStatus.DELETED.value, datetime.now(KST)):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 처리된 게시글입니다.")
 
     async def _get_place(self, post_id: int, extra: PostExtra | None) -> PostPlaceDTO | None:
         if not extra or not extra.place_name:
@@ -221,7 +218,7 @@ class CommunityService:
                 view_count=views,
                 created_at=post.post_created_at,
             )
-            for post, nickname, comments, photo_key, photo_url, _, views, prefix in rows
+            for post, nickname, comments, photo_key, photo_url, views, prefix in rows
         ]
         return PostFeedListDTO(
             items=items,
@@ -352,6 +349,8 @@ class CommunityService:
 
     async def vote(self, post_id: int, user_id: int, option_indexes: list[int]) -> PostDetailDTO:
         await self._require_post(post_id)  # 삭제된 글에는 투표할 수 없다
+        # 글을 잠근 뒤에 투표 항목을 읽는다. 작성자가 투표를 수정하는 중이면 끝날 때까지 기다렸다가 바뀐 항목으로 검증한다.
+        await self.repo.lock_post(post_id, shared=True)
         extra = await self.repo.get_extra(post_id)
         if not extra or not extra.poll_options:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="투표가 없는 게시글입니다.")
