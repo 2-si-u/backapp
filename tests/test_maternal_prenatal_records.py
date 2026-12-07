@@ -29,7 +29,7 @@ class MaternalPrenatalRecordsTests(unittest.TestCase):
             self.assertEqual(result.status_code, 404)
         self.db.execute.assert_not_awaited()
         ownership = self.db.scalar.call_args.args[0].compile().params
-        self.assertEqual((ownership["id_1"], ownership["user_id_1"]), (20, 7))
+        self.assertEqual((ownership["id_1"], ownership["user_id_1"], ownership["user_id_2"]), (20, 7, 7))
 
     def test_record_from_another_pregnancy_is_unavailable(self):
         self.db.scalar.return_value = 20

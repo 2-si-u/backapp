@@ -24,7 +24,7 @@ class PregnancyHomeService:
         self.repo = repo
 
     async def get_home(self, user_id: int, pregnancy_id: int, *, now: datetime | None = None):
-        pregnancy = await self.repo.find_owned_pregnancy(pregnancy_id, user_id)
+        pregnancy = await self.repo.find_readable_pregnancy(pregnancy_id, user_id)
         if pregnancy is None:
             # 없는 임신과 타인 임신을 구별해 노출하지 않습니다.
             raise HTTPException(404, "임신 정보를 찾을 수 없습니다.")
@@ -38,7 +38,8 @@ class PregnancyHomeService:
         elapsed_days = max(0, (as_of - reference).days)
         start, end = month_bounds(now)
         fetuses = await self.repo.find_fetuses(pregnancy_id)
-        end_requests = await self.repo.find_considering_end_requests(pregnancy_id)
+        # 임신 종료 신청 내역은 산모 본인에게만 보여줍니다.
+        end_requests = await self.repo.find_considering_end_requests(pregnancy_id) if pregnancy.user_id == user_id else []
         counts = await self.repo.counts(pregnancy_id, start, end)
         upcoming = await self.repo.upcoming(pregnancy_id, now) if pregnancy.pregnancy_status == "PREBIRTH" else []
         return PregnancyHomeResponse(
