@@ -35,10 +35,11 @@ class SymptomServiceTests(unittest.IsolatedAsyncioTestCase):
             replace_symptoms=AsyncMock(),
             save=AsyncMock(),
         )
+        self.repo.find_readable_pregnancy = self.repo.find_owned_pregnancy
         self.service = SymptomService(self.repo)
 
     async def test_other_users_pregnancy_is_404(self):
-        self.repo.find_owned_pregnancy.return_value = None
+        self.repo.find_readable_pregnancy.return_value = None
         with self.assertRaises(HTTPException) as error:
             await self.service.get_today(99, 11)
         self.assertEqual(error.exception.status_code, 404)

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.pregnancy_model import Pregnancy
+from app.repository.pregnancy_access import find_readable_pregnancy
 from app.model.pregnancy_record_model import PregnancyRecord
 from app.model.pregnancy_symptom_model import PregnancySymptom
 
@@ -14,6 +15,10 @@ from app.model.pregnancy_symptom_model import PregnancySymptom
 class SymptomRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    # 조회용: 본인 또는 승인된 보호자
+    async def find_readable_pregnancy(self, pregnancy_id: int, user_id: int) -> Pregnancy | None:
+        return await find_readable_pregnancy(self.db, pregnancy_id, user_id)
 
     # 본인 소유의 임신 정보 조회
     async def find_owned_pregnancy(self, pregnancy_id: int, user_id: int) -> Pregnancy | None:

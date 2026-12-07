@@ -50,6 +50,13 @@ class SymptomService:
             raise HTTPException(status_code=404, detail="임신 정보를 찾을 수 없습니다.")
         return pregnancy
 
+    # 조회는 승인된 보호자에게도 허용
+    async def _get_readable_pregnancy(self, user_id: int, pregnancy_id: int):
+        pregnancy = await self.repo.find_readable_pregnancy(pregnancy_id, user_id)
+        if pregnancy is None:
+            raise HTTPException(status_code=404, detail="임신 정보를 찾을 수 없습니다.")
+        return pregnancy
+
     # 종료된 임신은 조회만 가능
     @staticmethod
     def _is_writable(pregnancy) -> bool:
@@ -69,7 +76,7 @@ class SymptomService:
 
     # 1. 증상 기록 페이지 조회 (오늘 기록 + 최근 기록)
     async def get_today(self, user_id: int, pregnancy_id: int) -> SymptomTodayResponseDTO:
-        pregnancy = await self._get_owned_pregnancy(user_id, pregnancy_id)
+        pregnancy = await self._get_readable_pregnancy(user_id, pregnancy_id)
         today = datetime.now(KST).date()
         start, end = _day_bounds(today)
         today_record = await self.repo.find_record_between(pregnancy_id, start, end)
@@ -80,7 +87,7 @@ class SymptomService:
             today=today,
             record=self._to_response(today_record, types.get(today_record.id, [])) if today_record else None,
             recent_records=[self._to_response(r, types.get(r.id, [])) for r in recents],
-            writable=self._is_writable(pregnancy),
+            writable=self._is_writable(pregnancy) and pregnancy.user_id == user_id,
         )
 
     # 2. 증상 기록 저장 (하루 한 건)
@@ -117,7 +124,7 @@ class SymptomService:
     # 3. 증상 목록 조회 (최신순, 기간·증상 필터, 페이지 단위로 이어 불러오기)
     async def list_records(self, user_id: int, pregnancy_id: int, period_days: int | None,
                            symptom_filter: list[str], offset: int, limit: int) -> SymptomListResponseDTO:
-        await self._get_owned_pregnancy(user_id, pregnancy_id)
+        await self._get_readable_pregnancy(user_id, pregnancy_id)
         start = None
         if period_days is not None:
             # "최근 N일" = 오늘을 포함한 N일
@@ -140,7 +147,7 @@ class SymptomService:
 
     # 4. 월 증상 요약 (기록한 날, 평균 컨디션, 평균 강도, 자주 나타난 증상, 컨디션 분포)
     async def get_summary(self, user_id: int, pregnancy_id: int, year: int | None, month: int | None) -> SymptomSummaryResponseDTO:
-        await self._get_owned_pregnancy(user_id, pregnancy_id)
+        await self._get_readable_pregnancy(user_id, pregnancy_id)
         today = datetime.now(KST).date()
         year, month = year or today.year, month or today.month
         start = datetime(year, month, 1, tzinfo=KST)
@@ -175,7 +182,7 @@ class SymptomService:
 
     # 5. 증상 기록 상세 (기록 + 이번 주 컨디션 + 이전/다음 기록 + 이번 주 반복 증상)
     async def get_detail(self, user_id: int, pregnancy_id: int, record_id: int) -> SymptomDetailResponseDTO:
-        pregnancy = await self._get_owned_pregnancy(user_id, pregnancy_id)
+        pregnancy = await self._get_readable_pregnancy(user_id, pregnancy_id)
         record = await self.repo.find_record(pregnancy_id, record_id)
         if record is None:
             raise HTTPException(status_code=404, detail="증상 기록을 찾을 수 없습니다.")
@@ -229,7 +236,7 @@ class SymptomService:
         return SymptomDetailResponseDTO(
             id=base.id, record_date=base.record_date, recorded_at=record.preg_record_date.astimezone(KST),
             condition=base.condition, symptoms=base.symptoms, memo=base.memo,
-            writable=self._is_writable(pregnancy), week=week,
+            writable=self._is_writable(pregnancy) and pregnancy.user_id == user_id, week=week,
             previous=neighbor(previous), next=neighbor(following), week_top_symptom=top,
         )
 

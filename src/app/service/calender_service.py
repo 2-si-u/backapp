@@ -58,6 +58,13 @@ class CalenderService:
             raise HTTPException(status_code=404, detail="임신 정보를 찾을 수 없습니다.")
         return pregnancy
 
+    # 조회는 승인된 보호자에게도 허용
+    async def _get_readable_pregnancy(self, user_id: int, pregnancy_id: int):
+        pregnancy = await self.repo.find_readable_pregnancy(pregnancy_id, user_id)
+        if pregnancy is None:
+            raise HTTPException(status_code=404, detail="임신 정보를 찾을 수 없습니다.")
+        return pregnancy
+
     # 종료된 임신에는 일정을 추가·수정·삭제할 수 없고 조회만 가능
     async def _get_writable_pregnancy(self, user_id: int, pregnancy_id: int):
         pregnancy = await self._get_owned_pregnancy(user_id, pregnancy_id)
@@ -132,7 +139,7 @@ class CalenderService:
         await self.repo.save()
 
     async def get_month(self, user_id: int, pregnancy_id: int, year: int, month: int) -> CalenderMonthResponseDTO:
-        await self._get_owned_pregnancy(user_id, pregnancy_id)
+        await self._get_readable_pregnancy(user_id, pregnancy_id)
         start, end = _month_bounds(year, month)
         schedules = await self.schedules_between(pregnancy_id, start, end)
         prenatal = await self.repo.find_prenatal_records_between(pregnancy_id, start, end)
@@ -153,7 +160,7 @@ class CalenderService:
 
     # 5. 날짜별 상세 (해당 날짜의 일정 + 진료 기록 + 증상 일지, 진료 기록/증상 일지는 읽기 전용)
     async def get_day(self, user_id: int, pregnancy_id: int, day: date) -> CalenderDayResponseDTO:
-        await self._get_owned_pregnancy(user_id, pregnancy_id)
+        await self._get_readable_pregnancy(user_id, pregnancy_id)
         start, end = _day_bounds(day)
         schedules = await self.schedules_between(pregnancy_id, start, end)
         prenatal = await self.repo.find_prenatal_records_between(pregnancy_id, start, end)
