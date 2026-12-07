@@ -39,7 +39,6 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
             find_schedules_between=AsyncMock(return_value=[]),
             find_visits_between=AsyncMock(return_value=[]),
             lock_visit=AsyncMock(),
-            add_maternal_visit=AsyncMock(),
             find_prenatal_records_between=AsyncMock(return_value=[]),
             find_symptom_records_between=AsyncMock(return_value=[]),
             save=AsyncMock(),
@@ -61,16 +60,14 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(shared.created_by_mother, False)
         self.assertNotIn("의료진 메모", shared.model_dump_json())
 
-    async def test_maternal_visit_dispatches_and_cancel_checks_version(self):
+    async def test_maternal_visit_creation_is_rejected_and_cancel_checks_version(self):
         visit = SimpleNamespace(id=5, reservations_date=future(), reservations_about="공유 방문",
             maternal_memo="메모", maternal_place="검사 병원", reservation_version=1,
             reservation_status="SCHEDULED", created_by_mother=True)
-        self.repo.add_maternal_visit.return_value = visit
         dto = CalenderScheduleCreateDTO(doctor_id=3, calender_schedule_time=future(), calender_schedule_title="공유 방문")
-        result = await self.service.create(7, 11, dto)
-        self.assertEqual(result.reservation_id, 5)
-        self.assertEqual(result.calender_place, "검사 병원")
-        self.assertIs(result.created_by_mother, True)
+        with self.assertRaises(HTTPException) as error:
+            await self.service.create(7, 11, dto)
+        self.assertEqual(error.exception.status_code, 422)
         self.repo.add_schedule.assert_not_awaited()
         self.repo.lock_visit.return_value = visit
         with self.assertRaises(HTTPException) as error:

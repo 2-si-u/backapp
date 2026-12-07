@@ -27,6 +27,8 @@ from .order_model import Order
 from .product_model import Product
 from .post_report_model import PostReport
 from .user_notification_model import UserNotification
+from .user_push_device_model import UserPushDevice
+from .appointment_reminder_model import AppointmentReminder
 from .post_extra_model import (
     PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
 )
