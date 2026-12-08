@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.api.doctor_patient_api import approved_doctor, active_mother
@@ -49,19 +49,36 @@ class DoctorPatientTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(decision=decision):
                 link = SimpleNamespace(id=8, pregnancy_id=2, preg_care_link_request_status="PENDING")
                 pregnancy = SimpleNamespace(user_id=3, pregnancy_status="PREBIRTH", pregnancy_ended_on=None)
+                notices = []
+                background = Mock()
+
+                async def commit():
+                    background.add_task.assert_not_called()
+                    for notice in notices:
+                        notice.id = 50
+
                 db = SimpleNamespace(
                     execute=AsyncMock(side_effect=[
                         SimpleNamespace(scalar_one_or_none=lambda: link),
                         SimpleNamespace(scalar_one=lambda: pregnancy),
                     ]),
                     get=AsyncMock(return_value=SimpleNamespace(user_status=True, user_deleted_at=None)),
-                    commit=AsyncMock(),
+                    add=notices.append,
+                    commit=AsyncMock(side_effect=commit),
                 )
-                result = await DoctorPatientService(db).decide(1, 8, decision)
+                result = await DoctorPatientService(db).decide(1, 8, decision, background)
                 self.assertEqual(result, {"id": 8, "status": decision})
                 self.assertEqual(link.preg_care_link_status, decision == "APPROVED")
                 self.assertEqual(link.preg_care_link_approved_at is not None, decision == "APPROVED")
                 db.commit.assert_awaited_once()
+                if decision == "APPROVED":
+                    notice, = notices
+                    self.assertEqual((notice.user_id, notice.notification_type, notice.link),
+                                     (3, "CLINICIAN_CONNECTED", "/my#care-team"))
+                    self.assertEqual(background.add_task.call_args.args[1:3], (3, 50))
+                else:
+                    self.assertEqual(notices, [])
+                    background.add_task.assert_not_called()
 
     def test_gestational_age_uses_korean_calendar_day(self):
         now = datetime(2026, 11, 28, 0, 30, tzinfo=timezone(timedelta(hours=9)))

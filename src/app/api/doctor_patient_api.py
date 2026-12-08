@@ -1,6 +1,6 @@
 import os
 from urllib.parse import urlsplit
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,10 +61,10 @@ async def connections(doctor: DoctorSessionDTO = Depends(approved_doctor), db: A
 
 
 @doctor_router.post("/requests/{link_id}/decision")
-async def decide(link_id: int, values: CareRequestDecisionDTO, request: Request,
+async def decide(link_id: int, values: CareRequestDecisionDTO, request: Request, background: BackgroundTasks,
                  doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
     check_origin(request)
-    return response(await DoctorPatientService(db).decide(doctor.id, link_id, values.decision))
+    return response(await DoctorPatientService(db).decide(doctor.id, link_id, values.decision, background))
 
 
 @mother_router.get("/doctors")

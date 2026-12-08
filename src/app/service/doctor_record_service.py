@@ -16,6 +16,7 @@ from app.config.record_snapshots import record_snapshot, snapshot_changes
 from app.model.risk_analysis_model import RiskPredictionRun, RiskReviewNote
 from app.service.appointment_notification_service import add_appointment_notification, deliver_appointment_push
 from app.service.doctor_patient_service import pregnancy_active, KST
+from app.service.user_notification_service import add_user_notification, queue_notification_push
 
 
 def review_data(note, kind, record_version=1):
@@ -100,9 +101,14 @@ class DoctorRecordService:
             pren_record_examination_notes=values.notes, pren_record_test_results=values.test_results,
             feature_schema_version=FEATURE_SCHEMA_VERSION, feature_values=values.features, submission_key=key, payload_hash=fingerprint)
         self.db.add(record)
-        notice = None
+        appointment_notice = None
         try:
             await self.db.flush()
+            record_notice = add_user_notification(
+                self.db, pregnancy.user_id, "PRENATAL_RECORD_CREATED", "새 검진기록이 등록됐어요",
+                "진료기록에서 새 검진기록을 확인할 수 있어요.",
+                f"/pregnancies/{pregnancy_id}/records/{record.id}",
+            )
             self.db.add(Revision(prenatal_record_id=record.id, record_version=1, doctor_id=doctor_id,
                 snapshot=record_snapshot(record), reason="최초 기록"))
             for kind in KINDS:
@@ -120,13 +126,14 @@ class DoctorRecordService:
                     reservation_memo=appointment.memo, submission_key=key,
                     payload_hash=appointment_fingerprint(appointment),
                 ))
-                notice = add_appointment_notification(self.db, pregnancy, appointment.scheduled_at)
+                appointment_notice = add_appointment_notification(self.db, pregnancy, appointment.scheduled_at)
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
             raise HTTPException(409, "저장 요청이 이미 처리됐습니다. 기록 목록을 확인해 주세요.") from None
-        if notice is not None and background is not None:
-            background.add_task(deliver_appointment_push, notice.user_id, notice.id)
+        queue_notification_push(background, record_notice)
+        if appointment_notice is not None and background is not None:
+            background.add_task(deliver_appointment_push, appointment_notice.user_id, appointment_notice.id)
         return {"id": record.id, "prediction_status": "NOT_CONFIGURED"}
 
     async def records(self, doctor_id, pregnancy_id):

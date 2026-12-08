@@ -7,13 +7,13 @@ from app.infrastructure.postgresql import Base
 
 
 class UserNotification(Base):
-    """회원 앱 내 알림함. 지금은 게시글 블라인드 · 수정 요청 · 블라인드 해제 알림에 쓴다."""
+    """웹과 모바일이 읽음 상태를 공유하는 회원 알림함."""
     __tablename__ = "user_notifications"  # 회원 알림
     __table_args__ = (Index("ix_user_notifications_user_created", "user_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)  # 기본키 (PK)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)  # 받는 회원
-    notification_type: Mapped[str] = mapped_column(String(40), nullable=False)  # POST_BLOCKED · POST_EDIT_REQUESTED · POST_UNBLOCKED
+    notification_type: Mapped[str] = mapped_column(String(40), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)  # 알림 제목
     body: Mapped[str] = mapped_column(Text, nullable=False)  # 알림 내용 (처리 사유 포함)
     link: Mapped[str | None] = mapped_column(String(300))  # 눌렀을 때 이동할 앱 경로
