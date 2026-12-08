@@ -1,4 +1,4 @@
-"""증상 기록(오늘) 권한·검증·하루 한 건 upsert 검사. 실회원 데이터는 쓰지 않습니다."""
+"""증상일지 권한, 하루 한 건 저장, 상세 화면의 최근 증상 집계를 검증합니다."""
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -102,7 +102,7 @@ class SymptomDetailRecentCountTests(unittest.IsolatedAsyncioTestCase):
             self.types[number] = symptoms
         self.ids = {key: number for number, key in enumerate(sorted(days), start=1)}
         repo = SimpleNamespace(
-            find_owned_pregnancy=AsyncMock(return_value=SimpleNamespace(
+            find_readable_pregnancy=AsyncMock(return_value=SimpleNamespace(
                 id=11, user_id=7, pregnancy_status="PREBIRTH", pregnancy_ended_on=None)),
             find_record=AsyncMock(side_effect=lambda pregnancy_id, record_id: self.records.get(record_id)),
             find_records_between=AsyncMock(side_effect=lambda pregnancy_id, start, end: sorted(
