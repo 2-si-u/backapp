@@ -42,18 +42,24 @@ class S3Service:
 
     @staticmethod
     def _prepare_profile_image(data: bytes) -> io.BytesIO:
+        resolution_error = "프로필 사진은 2,000만 픽셀까지 올릴 수 있어요. 사진 해상도를 줄여 주세요."
         try:
             with Image.open(io.BytesIO(data)) as source:
-                if source.format not in {"JPEG", "PNG", "WEBP"} or source.width * source.height > 20_000_000:
-                    raise ValueError("Unsupported image")
+                if source.format not in {"JPEG", "PNG", "WEBP"}:
+                    raise HTTPException(422, "JPG·PNG·WEBP 형식의 사진을 선택해 주세요.")
+                if source.width * source.height > 20_000_000:
+                    raise HTTPException(422, resolution_error)
                 image = ImageOps.exif_transpose(source).convert("RGBA")
-                image.thumbnail((512, 512))
-                buffer = io.BytesIO()
-                image.save(buffer, format="WEBP", quality=88)
-                buffer.seek(0)
-                return buffer
-        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:
-            raise HTTPException(422, "JPG·PNG·WEBP 형식의 정상적인 이미지를 선택해 주세요.") from error
+        except Image.DecompressionBombError as error:
+            raise HTTPException(422, resolution_error) from error
+        except (UnidentifiedImageError, OSError, ValueError) as error:
+            raise HTTPException(422, "선택한 사진을 열 수 없어요. JPG·PNG·WEBP 형식의 다른 파일을 선택해 주세요.") from error
+
+        image.thumbnail((512, 512))
+        buffer = io.BytesIO()
+        image.save(buffer, format="WEBP", quality=88)
+        buffer.seek(0)
+        return buffer
 
     # 1. 업로드 프로필 이미지 + 썸네일
     async def upload_image_with_thumbnail(
