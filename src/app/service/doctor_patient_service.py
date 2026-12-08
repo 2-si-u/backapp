@@ -7,6 +7,7 @@ from app.model.pregnancy_model import Pregnancy
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.model.user_model import User
 from app.model.fetus_model import Fetus
+from app.service.user_notification_service import add_user_notification, queue_notification_push
 from app.util.gestation_util import effective_reference
 
 KST = timezone(timedelta(hours=9))
@@ -93,7 +94,7 @@ class DoctorPatientService:
         await self.db.commit()
         return {"id": link.id, "status": "PENDING"}
 
-    async def decide(self, doctor_id, link_id, decision):
+    async def decide(self, doctor_id, link_id, decision, background=None):
         link = (await self.db.execute(select(Link).where(Link.id == link_id,
             Link.doctor_id == doctor_id).with_for_update())).scalar_one_or_none()
         if not link:
@@ -108,7 +109,15 @@ class DoctorPatientService:
         link.preg_care_link_request_status = decision
         link.preg_care_link_status = decision == "APPROVED"
         link.preg_care_link_approved_at = datetime.now(timezone.utc) if decision == "APPROVED" else None
+        notice = None
+        if decision == "APPROVED":
+            notice = add_user_notification(
+                self.db, pregnancy.user_id, "CLINICIAN_CONNECTED", "의료진 연결이 완료됐어요",
+                "마이페이지에서 연결된 의료진을 확인해 주세요.", "/my#care-team",
+            )
         await self.db.commit()
+        if notice is not None:
+            queue_notification_push(background, notice)
         return {"id": link.id, "status": decision}
 
     async def list_connections(self, doctor_id):

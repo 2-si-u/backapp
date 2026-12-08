@@ -1,4 +1,5 @@
-from pydantic import BaseModel
+import re
+from pydantic import BaseModel, field_validator
 from datetime import datetime
 from app.enum.user_enum import UserProvider
 # VO (ERD 테이블: users / 회원)
@@ -21,6 +22,51 @@ class UserVO(BaseModel):
 
 class ProfileImageResponseDTO(BaseModel):
     user_profile_image_url: str
+
+
+class ProfileEditDTO(BaseModel):
+    user_nickname: str
+    # 기존 화면에서 이름을 보내지 않아도 저장된 이름을 유지합니다.
+    user_name: str | None = None
+    user_phone: str
+
+    @field_validator("user_nickname")
+    @classmethod
+    def validate_nickname(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("닉네임을 입력해 주세요.")
+        if any(char.isspace() for char in value):
+            raise ValueError("닉네임에는 띄어쓰기를 넣을 수 없어요.")
+        if not 2 <= len(value) <= 10:
+            raise ValueError("닉네임은 2~10자로 입력해 주세요.")
+        if not re.fullmatch(r"[가-힣A-Za-z0-9]+", value):
+            raise ValueError("닉네임에는 한글, 영문, 숫자만 사용할 수 있어요.")
+        return value
+
+    @field_validator("user_name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str:
+        value = (value or "").strip()
+        if not value:
+            raise ValueError("이름을 입력해 주세요.")
+        if len(value) > 40:
+            raise ValueError("이름은 40자 이내로 입력해 주세요.")
+        if not value.isprintable():
+            raise ValueError("이름에 줄바꿈이나 표시할 수 없는 문자를 넣을 수 없어요.")
+        return value
+
+    @field_validator("user_phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("휴대폰 번호를 입력해 주세요.")
+        if not re.fullmatch(r"[0-9-]+", value):
+            raise ValueError("휴대폰 번호에는 숫자와 하이픈(-)만 입력할 수 있어요.")
+        digits = value.replace("-", "")
+        if not 10 <= len(digits) <= 11:
+            raise ValueError("휴대폰 번호는 숫자 10~11자리로 입력해 주세요.")
+        return digits
 
 
 # DTO

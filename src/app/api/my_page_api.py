@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,10 +14,11 @@ from app.model.fetus_model import Fetus
 from app.model.pregnancy_model import Pregnancy
 from app.model.relationship_model import Relationship
 from app.model.user_model import User
-from app.schema.user_schema import ProfileImageResponseDTO, UserClaimDTO
+from app.schema.user_schema import ProfileEditDTO, ProfileImageResponseDTO, UserClaimDTO
 from app.schema.common_schema import ApiResponseDTO
 from app.service.s3_service import S3Service, get_s3_service
 from app.service.doctor_patient_service import gestational_days, pregnancy_active
+from app.service.user_notification_service import add_user_notification, queue_notification_push
 
 router = APIRouter(prefix="/me/dashboard")
 logger = logging.getLogger(__name__)
@@ -70,11 +71,6 @@ async def dashboard(user: UserClaimDTO = Depends(active_mother), db: AsyncSessio
     })
 
 
-class ProfileEdit(BaseModel):
-    user_nickname: str = Field(min_length=2, max_length=10, pattern=r"^[가-힣A-Za-z0-9]+$")
-    user_phone: str = Field(pattern=r"^[0-9]{10,11}$")
-
-
 @router.put("/profile-image", response_model=ApiResponseDTO[ProfileImageResponseDTO])
 async def update_profile_image(request: Request, file: UploadFile = File(...),
                                user: UserClaimDTO = Depends(active_mother),
@@ -112,17 +108,24 @@ async def delete_profile_object(s3: S3Service, key: str):
 
 
 @router.patch("/profile")
-async def edit_profile(values: ProfileEdit, request: Request, user: UserClaimDTO = Depends(active_mother),
+async def edit_profile(values: ProfileEditDTO, request: Request, user: UserClaimDTO = Depends(active_mother),
                        db: AsyncSession = Depends(get_postgresql_db)):
     check_mother_origin(request)
     member = await db.get(User, user.id)
+    if member is None or not member.user_status or member.user_deleted_at:
+        raise HTTPException(403, "이용할 수 없는 회원입니다.")
+    if values.user_name is not None:
+        member.user_name = values.user_name
     member.user_nickname = values.user_nickname
     member.user_phone = values.user_phone
     try:
         await db.commit()
     except IntegrityError as error:
         await db.rollback()
-        raise HTTPException(409, "이미 사용 중인 닉네임입니다.") from error
+        # 프로필에서 수정하는 컬럼 중 닉네임에만 고유 제약이 있습니다.
+        if getattr(error.orig, "sqlstate", None) == "23505":
+            raise HTTPException(409, "이미 사용 중인 닉네임입니다.") from error
+        raise
     return response(None)
 
 
@@ -131,7 +134,8 @@ class GuardianRequest(BaseModel):
 
 
 @router.post("/guardians")
-async def request_guardian(values: GuardianRequest, request: Request, user: UserClaimDTO = Depends(active_mother),
+async def request_guardian(values: GuardianRequest, request: Request, background: BackgroundTasks,
+                           user: UserClaimDTO = Depends(active_mother),
                            db: AsyncSession = Depends(get_postgresql_db)):
     check_mother_origin(request)
     owners = (await db.scalars(select(User.id).where(User.user_code == values.code,
@@ -153,7 +157,12 @@ async def request_guardian(values: GuardianRequest, request: Request, user: User
         raise HTTPException(409, "이미 연결됐거나 승인 대기 중이에요.")
     db.add(Relationship(pregnancy_id=pregnancy_id, user_id=user.id,
                         relationship_status=False, relationship_access_scope="SUMMARY"))
+    notice = add_user_notification(
+        db, owners[0], "GUARDIAN_REQUESTED", "보호자 연결 요청이 왔어요",
+        "마이페이지에서 받은 요청을 확인해 주세요.", "/my#guardian-requests",
+    )
     await db.commit()
+    queue_notification_push(background, notice)
     return response(None)
 
 
@@ -162,7 +171,7 @@ class GuardianDecision(BaseModel):
 
 
 @router.patch("/guardians/{link_id}")
-async def decide_guardian(link_id: int, values: GuardianDecision, request: Request,
+async def decide_guardian(link_id: int, values: GuardianDecision, request: Request, background: BackgroundTasks,
                           user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
     check_mother_origin(request)
     link = await db.scalar(select(Relationship).join(Pregnancy, Relationship.pregnancy_id == Pregnancy.id)
@@ -173,11 +182,18 @@ async def decide_guardian(link_id: int, values: GuardianDecision, request: Reque
     if link.relationship_status != (values.action == "remove"):
         raise HTTPException(409, "이미 처리된 요청이에요.")
     now = datetime.now(timezone.utc)
+    notice = None
     if values.action == "accept":
         link.relationship_status = True
         link.relationship_approved_at = now
+        notice = add_user_notification(
+            db, link.user_id, "GUARDIAN_APPROVED", "보호자 연결이 승인됐어요",
+            "연결된 산모를 확인할 수 있어요.", "/my#linked-mothers",
+        )
     else:
         link.relationship_status = False
         link.relationship_revoked_at = now
     await db.commit()
+    if notice is not None:
+        queue_notification_push(background, notice)
     return response(None)
