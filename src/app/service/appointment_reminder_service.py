@@ -14,7 +14,7 @@ from app.model.pregnancy_model import Pregnancy
 from app.model.reservation_model import Reservation
 from app.model.user_model import User
 from app.model.user_push_device_model import UserPushDevice
-from app.service.appointment_notification_service import send_visit_push
+from app.service.user_notification_service import send_user_push
 from app.service.doctor_patient_service import KST
 
 logger = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ async def send_due_reminders(now):
             if user_id is None:
                 continue
             try:
-                await send_visit_push(user_id, REMINDER_BODY[kind], {
+                await send_user_push(user_id, REMINDER_BODY[kind], {
                     "reminderKind": kind, "reservationId": reservation_id,
                 })
             except Exception:
