@@ -43,6 +43,7 @@ class CalenderServiceTests(unittest.IsolatedAsyncioTestCase):
             find_symptom_records_between=AsyncMock(return_value=[]),
             save=AsyncMock(),
         )
+        self.repo.find_readable_pregnancy = self.repo.find_owned_pregnancy
         self.service = CalenderService(self.repo)
 
     async def test_shared_visit_is_visible_without_exposing_doctor_memo(self):
