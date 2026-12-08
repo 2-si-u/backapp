@@ -3,7 +3,7 @@ import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -35,6 +35,7 @@ from app.service.admin_auth_service import (ADMIN_COOKIE, ADMIN_TTL, AdminAuthSe
 from app.enum.post_enum import PostStatus
 from app.service.doctor_license_storage import DoctorLicenseStorage, get_doctor_license_storage
 from app.service.doctor_verification_service import DoctorVerificationService
+from app.service.member_notice_service import send_member_notice_push
 
 router = APIRouter()
 audit = logging.getLogger("admin.audit")  # 누가 무엇을 바꿨는지 남기는 운영 로그
@@ -297,15 +298,7 @@ def pregnancy_exists(*conditions):
     return select(Pregnancy.id).where(Pregnancy.user_id == User.id, *conditions).exists()
 
 
-@router.get("/members")
-async def members(q: str = "", field: Literal["name", "nickname", "email", "code"] = "name",
-                  joined_from: date | None = None, joined_to: date | None = None,
-                  provider: Literal["", "KAKAO", "NAVER", "GOOGLE"] = "",
-                  status: Literal["", "ACTIVE", "SUSPENDED", "WITHDRAWN"] = "",
-                  pregnancy: Literal["", "PREBIRTH", "BIRTH", "NONE"] = "",
-                  guardian: Literal["", "YES", "NO"] = "", sort: Literal["new", "old"] = "new",
-                  page: int = Query(default=1, ge=1),
-                  username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
+def member_conditions(q="", field="name", joined_from=None, joined_to=None, provider="", status="", pregnancy="", guardian=""):
     conditions = []
     if q.strip():
         column = {"name": User.user_name, "nickname": User.user_nickname, "email": User.user_email, "code": User.user_code}[field]
@@ -332,6 +325,19 @@ async def members(q: str = "", field: Literal["name", "nickname", "email", "code
         conditions.append(guardian_exists())
     elif guardian == "NO":
         conditions.append(~guardian_exists())
+    return conditions
+
+
+@router.get("/members")
+async def members(q: str = "", field: Literal["name", "nickname", "email", "code"] = "name",
+                  joined_from: date | None = None, joined_to: date | None = None,
+                  provider: Literal["", "KAKAO", "NAVER", "GOOGLE"] = "",
+                  status: Literal["", "ACTIVE", "SUSPENDED", "WITHDRAWN"] = "",
+                  pregnancy: Literal["", "PREBIRTH", "BIRTH", "NONE"] = "",
+                  guardian: Literal["", "YES", "NO"] = "", sort: Literal["new", "old"] = "new",
+                  page: int = Query(default=1, ge=1),
+                  username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
+    conditions = member_conditions(q, field, joined_from, joined_to, provider, status, pregnancy, guardian)
     query = select(User).where(*conditions)
     total = await db.scalar(count(query))
     order = User.user_created_at.desc() if sort == "new" else User.user_created_at.asc()
@@ -381,6 +387,53 @@ async def member_status(values: MemberStatusDTO, request: Request, username: str
     await db.commit()
     audit.info("member_status admin=%s action=%s ids=%s updated=%s", username, values.action, values.ids, result.rowcount)
     return response({"updated": result.rowcount}, "회원 상태 변경 완료")
+
+
+NOTIFY_ALL_LIMIT = 5000
+
+
+class MemberNotifyDTO(BaseModel):
+    """ids 로 고르거나, all_matching 으로 현재 검색 조건에 맞는 회원 전체에게 보냅니다."""
+    ids: list[int] | None = Field(default=None, min_length=1, max_length=100)
+    all_matching: bool = False
+    q: str = Field(default="", max_length=100)
+    joined_from: date | None = None
+    joined_to: date | None = None
+    provider: Literal["", "KAKAO", "NAVER", "GOOGLE"] = ""
+    status: Literal["", "ACTIVE", "SUSPENDED", "WITHDRAWN"] = ""
+    pregnancy: Literal["", "PREBIRTH", "BIRTH", "NONE"] = ""
+    guardian: Literal["", "YES", "NO"] = ""
+    title: str = Field(min_length=1, max_length=40)
+    body: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/members/notify")
+async def member_notify(values: MemberNotifyDTO, request: Request, background: BackgroundTasks,
+                        username: str = Depends(require_perm("member:write")), db: AsyncSession = Depends(get_postgresql_db)):
+    check_admin_origin(request)
+    title, body = values.title.strip(), values.body.strip()
+    if not title or not body:
+        raise HTTPException(422, "제목과 내용을 입력해 주세요.")
+    # 탈퇴한 회원은 항상 제외하고 선택한 회원에게만 보냅니다.
+    if values.all_matching:
+        conditions = member_conditions(values.q, "name", values.joined_from, values.joined_to,
+                                       values.provider, values.status, values.pregnancy, values.guardian)
+    elif values.ids:
+        conditions = [User.id.in_(set(values.ids))]
+    else:
+        raise HTTPException(422, "알람을 받을 회원을 선택해 주세요.")
+    conditions.append(User.user_deleted_at.is_(None))
+    ids = list((await db.scalars(select(User.id).where(*conditions).limit(NOTIFY_ALL_LIMIT + 1))).all())
+    if len(ids) > NOTIFY_ALL_LIMIT:
+        raise HTTPException(422, f"한 번에 최대 {NOTIFY_ALL_LIMIT:,}명까지 보낼 수 있습니다. 조건을 좁혀 주세요.")
+    for user_id in ids:
+        db.add(UserNotification(user_id=user_id, notification_type="ADMIN_NOTICE", title=title, body=body, link=None))
+    await db.commit()
+    if ids:
+        background.add_task(send_member_notice_push, ids, title, body)
+    audit.info("member_notify admin=%s scope=%s requested=%s sent=%s", username,
+               "ALL_MATCHING" if values.all_matching else "IDS", len(values.ids or []), len(ids))
+    return response({"sent": len(ids)}, "알람 발송 완료")
 
 
 # ── 진료기록 접근 감사 ──
@@ -519,6 +572,38 @@ class HospitalUpdateDTO(BaseModel):
     is_active: bool | None = None
 
 
+class HospitalBulkDTO(BaseModel):
+    """ids 로 고르거나, all_matching 으로 현재 탭 · 검색어에 맞는 병원 전체를 한 번에 바꿉니다."""
+    ids: list[int] | None = Field(default=None, min_length=1, max_length=200)
+    all_matching: bool = False
+    tab: Literal["UNCONFIRMED", "NOGEO", "OFF", "ALL"] = "ALL"
+    q: str = Field(default="", max_length=100)
+    prenatal_service_status: Literal["AVAILABLE", "UNAVAILABLE", "UNCONFIRMED"] | None = None
+    is_active: bool | None = None
+
+
+@router.post("/hospitals/bulk")
+async def update_hospitals_bulk(values: HospitalBulkDTO, request: Request,
+                                username: str = Depends(require_perm("hospital:write")), db: AsyncSession = Depends(get_postgresql_db)):
+    check_admin_origin(request)
+    changes = values.model_dump(include={"prenatal_service_status", "is_active"}, exclude_none=True)
+    if not changes:
+        raise HTTPException(422, "변경할 값이 없습니다.")
+    if values.all_matching:
+        conditions = hospital_tab(values.tab)
+        if values.q.strip():
+            conditions.append(or_(like_contains(Hospital.hospital_name, values.q.strip()), like_contains(Hospital.hospital_address, values.q.strip())))
+    elif values.ids:
+        conditions = [Hospital.id.in_(set(values.ids))]
+    else:
+        raise HTTPException(422, "변경할 병원을 선택해 주세요.")
+    result = await db.execute(update(Hospital).where(*conditions).values(**changes))
+    await db.commit()
+    audit.info("hospital_bulk_update admin=%s scope=%s tab=%s q=%r ids=%s changes=%s updated=%s", username,
+               "ALL_MATCHING" if values.all_matching else "IDS", values.tab, values.q.strip(), values.ids, changes, result.rowcount)
+    return response({"updated": result.rowcount}, "병원 일괄 수정 완료")
+
+
 @router.patch("/hospitals/{hospital_id}")
 async def update_hospital(hospital_id: int, values: HospitalUpdateDTO, request: Request,
                           username: str = Depends(require_perm("hospital:write")), db: AsyncSession = Depends(get_postgresql_db)):
@@ -583,7 +668,7 @@ async def update_product(product_id: int, values: ProductVisibleDTO, request: Re
 
 
 @router.get("/shop/orders")
-async def shop_orders(status: Literal["", "UNSHIPPED", "ONDELIVERY", "COMPLETE", "CANCELLED"] = "", q: str = "",
+async def shop_orders(status: Literal["", "PLACED", "UNSHIPPED", "ONDELIVERY", "COMPLETE", "CANCELLED"] = "", q: str = "",
                       page: int = Query(default=1, ge=1),
                       username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
     O = Order
