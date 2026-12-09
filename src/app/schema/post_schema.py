@@ -164,6 +164,7 @@ class PostFeedItemDTO(_CamelDTO):
     prefix: str  # 말머리
     title: str
     author_name: str
+    author_image_url: str | None = None  # 프로필 사진이 없으면 None
     thumbnail_url: str | None = None
     like_count: int
     comment_count: int

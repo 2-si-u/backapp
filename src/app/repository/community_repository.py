@@ -124,6 +124,7 @@ class CommunityRepository:
                     first.c.photo_key, first.c.photo_url,
                     _view_count(),
                     prefix,
+                    User.user_profile_image_key,
                 )
                 .join(User, User.id == Post.user_id)
                 .outerjoin(first, true())
@@ -192,20 +193,25 @@ class CommunityRepository:
                 count = Post.post_like + 1 if liked else func.greatest(Post.post_like - 1, 0)
                 await self.db.execute(update(Post).where(Post.id == post_id).values(post_like=count))
 
+    async def get_profile_image_key(self, user_id: int) -> str | None:
+        statement = select(User.user_profile_image_key).where(User.id == user_id)
+        return (await self.db.execute(statement)).scalar_one_or_none()
+
     async def list_comments(self, post_id: int):
         result = await self.db.execute(
-            select(Comment, User.user_nickname)
+            select(Comment, User.user_nickname, User.user_profile_image_key)
             .join(User, User.id == Comment.user_id)
             .where(Comment.post_id == post_id)
             .order_by(Comment.comment_created_at.desc(), Comment.id.desc())
         )
         return result.all()
 
-    async def create_comment(self, comment: Comment) -> tuple[Comment, str]:
+    async def create_comment(self, comment: Comment) -> tuple[Comment, str, str | None]:
         async with self._tx():
             self.db.add(comment)
-        nickname = (await self.db.execute(select(User.user_nickname).where(User.id == comment.user_id))).scalar_one()
-        return comment, nickname
+        statement = select(User.user_nickname, User.user_profile_image_key).where(User.id == comment.user_id)
+        nickname, image_key = (await self.db.execute(statement)).one()
+        return comment, nickname, image_key
 
     async def get_comment(self, comment_id: int) -> Comment | None:
         return await self.db.get(Comment, comment_id)

@@ -4,6 +4,7 @@ from fastapi import Depends
 
 from app.repository.babyshop_repository import BabyshopRepository, get_babyshop_repository
 from app.schema.product_schema import PopularProductDTO
+from app.util.shop.price_util import calc_discount_rate
 
 KST = timezone(timedelta(hours=9))  # UTC+9
 REFRESH_HOUR = 9  # 매일 09:00 KST 갱신
@@ -29,7 +30,7 @@ class BabyshopService:
                 id=product.id,
                 rank=rank,
                 name=product.name,
-                discount_rate=0,  
+                discount_rate=calc_discount_rate(product.product_price, product.product_original_price),
                 price=product.product_price,
                 thumbnail_url=product.product_image_url,
             )
