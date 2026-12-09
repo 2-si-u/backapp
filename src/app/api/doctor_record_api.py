@@ -11,7 +11,7 @@ from app.schema.doctor_record_schema import DoctorRecordCreateDTO, DoctorRecordC
 from app.service.doctor_record_service import DoctorRecordService
 from app.config.risk_features import FEATURES, FEATURE_SCHEMA_VERSION
 from app.service.preterm_triage_service import PretermTriageService
-from app.service.preterm_prediction_service import attach_predictions
+from app.service.preterm_prediction_service import attach_predictions, needs_legacy_prediction
 
 router = APIRouter()
 
@@ -48,8 +48,9 @@ async def preterm_triage(pregnancy_id: int, doctor: DoctorSessionDTO = Depends(a
 async def records(pregnancy_id: int, doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
     service = DoctorRecordService(db)
     data = await service.records(doctor.id, pregnancy_id)
-    pregnancy = await service.require_care(doctor.id, pregnancy_id)
-    await attach_predictions(db, pregnancy, data["records"])
+    if any(needs_legacy_prediction(record) for record in data["records"]):
+        pregnancy = await service.require_care(doctor.id, pregnancy_id)
+        await attach_predictions(db, pregnancy, data["records"])
     return response(data)
 
 
