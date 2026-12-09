@@ -39,7 +39,7 @@ class HospitalRepository:
         ).where(
             Hospital.is_active.is_(True),
             or_(Hospital.hospital_name.ilike(pattern, escape="\\"), Hospital.hospital_address.ilike(pattern, escape="\\")),
-        ).order_by(Hospital.hospital_name, Hospital.hospital_address, Hospital.id).limit(30)
+        ).order_by(Hospital.hospital_name, Hospital.hospital_address, Hospital.id)
         return (await self.db.execute(statement)).all()
 
     async def get_hospitals(self, hospital_type: HospitalTypeEnum | None = None) -> list[Hospital]:
