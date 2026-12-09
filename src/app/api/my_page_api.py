@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,7 +67,8 @@ async def dashboard(user: UserClaimDTO = Depends(active_mother), db: AsyncSessio
                        "approved": link.relationship_status, "approved_at": link.relationship_approved_at,
                        "names": names.get(link.pregnancy_id, [])} for link, person in owned],
         "linked": [{"id": link.id, "name": person.user_nickname, "approved_at": link.relationship_approved_at,
-                    "pregnancy": pregnancy_summary(p, names.get(p.id, []))} for link, p, person in linked],
+                    "is_default": link.relationship_is_default,
+                    "pregnancy":pregnancy_summary(p, names.get(p.id, []))} for link, p, person in linked],
     })
 
 
@@ -193,7 +194,32 @@ async def decide_guardian(link_id: int, values: GuardianDecision, request: Reque
     else:
         link.relationship_status = False
         link.relationship_revoked_at = now
+        link.relationship_is_default = False
     await db.commit()
     if notice is not None:
         queue_notification_push(background, notice)
+    return response(None)
+
+
+@router.put("/linked/{link_id}/default")
+async def set_default_linked(link_id: int, request: Request, user: UserClaimDTO = Depends(active_mother),
+                             db: AsyncSession = Depends(get_postgresql_db)):
+    check_mother_origin(request)
+    # 동시에 두 산모를 고르는 요청은 같은 회원 행을 잠가 차례로 처리합니다.
+    await db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    # 내가 보호자이고 승인된 연결만 고를 수 있습니다.
+    link = await db.scalar(select(Relationship).join(Pregnancy, Relationship.pregnancy_id == Pregnancy.id)
+        .join(User, Pregnancy.user_id == User.id)
+        .where(Relationship.id == link_id, Relationship.user_id == user.id,
+               Relationship.relationship_status.is_(True), Relationship.relationship_revoked_at.is_(None),
+               User.user_status.is_(True), User.user_deleted_at.is_(None))
+        .with_for_update(of=Relationship))
+    if link is None:
+        raise HTTPException(404, "연결된 산모를 찾을 수 없어요.")
+    # 고유 인덱스에 걸리지 않도록 기존 기본값을 먼저 해제합니다.
+    await db.execute(update(Relationship).where(
+        Relationship.user_id == user.id, Relationship.relationship_is_default.is_(True),
+    ).values(relationship_is_default=False))
+    link.relationship_is_default = True
+    await db.commit()
     return response(None)
