@@ -27,6 +27,8 @@ router = APIRouter()
 
 VISITOR_COOKIE = "visitor_id"  # 비로그인 조회수 중복 방지용 브라우저 id
 VISITOR_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
+# 크롤러·스크립트로 보이는 User-Agent 는 조회수에 넣지 않는다.
+BOT_USER_AGENT = re.compile(r"bot|crawl|spider|slurp|headless|curl|wget|python|httpclient|scrapy|preview", re.IGNORECASE)
 
 
 # 로그인한 경우에만 사용자 id 를 돌려준다 (조회처럼 비로그인도 허용하는 API 용)
@@ -113,7 +115,8 @@ async def delete_post(
     return ApiResponseDTO(success=True, message="게시글 삭제 성공")
 
 
-# 조회수 증가 (상세 화면을 열 때 호출). 같은 회원·브라우저는 24시간에 1번만 센다.
+# 조회수 증가 (상세 화면에서 일정 시간 머문 뒤 호출).
+# 같은 회원·브라우저는 24시간에 1번만 세고, 작성자 본인과 봇은 세지 않는다.
 # POST /communities/posts/{post_id}/view
 @router.post("/posts/{post_id}/view", summary="조회수 증가", response_model=ApiResponseDTO[PostViewDTO])
 async def add_view(
@@ -123,6 +126,10 @@ async def add_view(
     viewer_id: int | None = Depends(get_optional_user_id),
     service: CommunityService = Depends(get_community_service),
 ):
+    user_agent = request.headers.get("user-agent", "")
+    if not user_agent or BOT_USER_AGENT.search(user_agent):
+        return ApiResponseDTO(success=True, message="조회수 반영 성공", data=PostViewDTO(view_count=await service.get_view_count(post_id)))
+
     guest_id = None
     if viewer_id:
         viewer = f"user:{viewer_id}"
@@ -131,7 +138,7 @@ async def add_view(
         guest_id = saved if VISITOR_ID_PATTERN.fullmatch(saved) else uuid4().hex
         viewer = f"guest:{guest_id}"
 
-    view_count = await service.add_view(post_id, viewer)
+    view_count = await service.add_view(post_id, viewer, viewer_id)
     if guest_id:
         # secure=False 는 로그인 쿠키(auth_api)와 같은 설정. HTTPS 배포에서는 함께 바꾼다.
         response.set_cookie(key=VISITOR_COOKIE, value=guest_id, httponly=True, secure=False, samesite="lax", max_age=60 * 60 * 24 * 365)

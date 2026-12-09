@@ -109,6 +109,11 @@ class UserResponseDTO(BaseModel):
         from_attributes = True
 
 
+# /users/me 응답: 로그인 확인과 함께 프로필 사진 주소(없으면 None)를 돌려줍니다.
+class MeResponseDTO(UserResponseDTO):
+    user_profile_image_url: str | None = None
+
+
 # 토큰에 들어갈 최소한의 유저 정보
 class UserClaimDTO(BaseModel):
     id: int

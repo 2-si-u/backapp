@@ -293,17 +293,24 @@ class CommunityService:
         if await self._require_post(post_id) != user_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="본인이 쓴 게시글만 수정하거나 삭제할 수 있습니다.")
 
-    # viewer: "user:{회원 id}" 또는 "guest:{브라우저 id}". 현재 조회수를 돌려준다.
-    async def add_view(self, post_id: int, viewer: str) -> int:
+    # 조회수만 읽는다 (집계하지 않는 요청용).
+    async def get_view_count(self, post_id: int) -> int:
         await self._require_post(post_id)
-        key = f"{VIEW_KEY_PREFIX}{post_id}:{viewer}"
-        # SET NX 한 번으로 확인과 기록을 함께 해서, 동시에 들어온 요청도 한 번만 센다.
-        if await self.redis_repo.set_if_absent(key, "1", ex=VIEW_DEDUP_SECONDS):
-            try:
-                await self.repo.add_view(post_id)
-            except Exception:
-                await self.redis_repo.delete(key)
-                raise
+        return await self.repo.get_view_count(post_id)
+
+    # viewer: "user:{회원 id}" 또는 "guest:{브라우저 id}". 현재 조회수를 돌려준다.
+    # 작성자 본인의 조회는 세지 않고, 같은 사람의 조회는 24시간에 1번만 센다.
+    async def add_view(self, post_id: int, viewer: str, viewer_id: int | None) -> int:
+        owner_id = await self._require_post(post_id)
+        if viewer_id is None or viewer_id != owner_id:
+            key = f"{VIEW_KEY_PREFIX}{post_id}:{viewer}"
+            # SET NX 한 번으로 확인과 기록을 함께 해서, 동시에 들어온 요청도 한 번만 센다.
+            if await self.redis_repo.set_if_absent(key, "1", ex=VIEW_DEDUP_SECONDS):
+                try:
+                    await self.repo.add_view(post_id)
+                except Exception:
+                    await self.redis_repo.delete(key)
+                    raise
         return await self.repo.get_view_count(post_id)
 
     async def get_like(self, post_id: int, viewer_id: int | None) -> PostLikeDTO:
