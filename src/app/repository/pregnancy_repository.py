@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.postgresql import get_postgresql_db
 from app.util.gestation_util import resolve_gestation
+from app.model.pregnancy_baseline_model import PregnancyBaseline
 from app.model.pregnancy_model import Pregnancy
 from app.model.fetus_model import Fetus
 from app.model.prenatal_record_model import PrenatalRecord
@@ -21,6 +22,9 @@ class PregnancyRepository:
     # 생성자 주입
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def find_baseline(self, pregnancy_id: int) -> PregnancyBaseline | None:
+        return await self.db.get(PregnancyBaseline, pregnancy_id)
 
     # 0. 임신 중(PREBIRTH)인 임신 정보 존재 여부
     async def exists_prebirth_by_user_id(self, user_id: int) -> bool:
@@ -48,17 +52,23 @@ class PregnancyRepository:
             dto.pregnancy_gestational_reference, dto.pregnancy_gestational_weeks, dto.pregnancy_gestational_days)
         pregnancy = Pregnancy(
             user_id=user_id,
-            pregnancy_previous_birth=dto.pregnancy_previous_birth,
             pregnancy_gestational_weeks=weeks,
             pregnancy_gestational_days=days,
             pregnancy_gestational_reference=dto.pregnancy_gestational_reference,
             pregnancy_due_date=dto.pregnancy_due_date,
-            pregnancy_premature_birth=dto.pregnancy_premature_birth,
-            pregnancy_miscarriage=dto.pregnancy_miscarriage,
             pregnancy_status="PREBIRTH",
         )
         self.db.add(pregnancy)
         await self.db.flush()  # pregnancy.id 확보
+
+        self.db.add(PregnancyBaseline(
+            pregnancy_id=pregnancy.id,
+            previous_births=dto.pregnancy_previous_birth,
+            previous_preterm_births=dto.pregnancy_premature_birth,
+            previous_miscarriages=dto.pregnancy_miscarriage,
+            registered_values=dto.baseline.model_dump(exclude_none=True),
+            clinical_values={},
+        ))
 
         # 관계 컬렉션(lazy load)을 건드리지 않도록 FK로 직접 생성
         self.db.add_all([
@@ -124,7 +134,13 @@ class PregnancyRepository:
     async def update_pregnancy_with_fetuses(
         self, pregnancy: Pregnancy, dto: PregnancyUpdateDTO, fetuses: list[Fetus]
     ) -> list[PregnancyEndRequest]:
-        pregnancy.pregnancy_previous_birth = dto.pregnancy_previous_birth
+        baseline = await self.find_baseline(pregnancy.id)
+        if baseline is None:
+            baseline = PregnancyBaseline(pregnancy_id=pregnancy.id, registered_values={}, clinical_values={})
+            self.db.add(baseline)
+        baseline.previous_births = dto.pregnancy_previous_birth
+        baseline.previous_preterm_births = dto.pregnancy_premature_birth
+        baseline.previous_miscarriages = dto.pregnancy_miscarriage
         # 주수를 입력했다면 입력값을 우선 저장하고, 비워 뒀다면 마지막 생리 시작일로 자동 계산합니다.
         weeks, days = resolve_gestation(
             dto.pregnancy_gestational_reference, dto.pregnancy_gestational_weeks, dto.pregnancy_gestational_days)
@@ -135,8 +151,6 @@ class PregnancyRepository:
         pregnancy.pregnancy_gestational_days = days
         pregnancy.pregnancy_gestational_reference = dto.pregnancy_gestational_reference
         pregnancy.pregnancy_due_date = dto.pregnancy_due_date
-        pregnancy.pregnancy_premature_birth = dto.pregnancy_premature_birth
-        pregnancy.pregnancy_miscarriage = dto.pregnancy_miscarriage
 
         existing = {fetus.id: fetus for fetus in fetuses}
         kept_ids = {item.id for item in dto.fetuses if item.id is not None}

@@ -6,6 +6,7 @@ from app.security.cors import setup_cors
 from app.security.security_headers import set_up_security
 from contextlib import asynccontextmanager
 from app.infrastructure.postgresql import engine, Base
+from app.infrastructure.pregnancy_baseline_upgrade import upgrade_pregnancy_baselines
 from app.infrastructure.redis import start_redis_client
 from app.infrastructure.s3 import start_s3_client
 import app.model
@@ -29,6 +30,9 @@ async def lifespan(app: FastAPI):
         # CSV 수동 입력과 서버 동시 시작을 같은 잠금으로 직렬화합니다.
         await conn.execute(text("SELECT pg_advisory_xact_lock(20261201,3)"))
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(upgrade_pregnancy_baselines)
+        # 기존 검진 테이블에도 비공개 메모 칸을 추가합니다.
+        await conn.execute(text("ALTER TABLE prenatal_records ADD COLUMN IF NOT EXISTS pren_record_private_memo TEXT"))
         seeded = await seed_hospitals_if_empty(conn)
         if seeded:
             print(f"병원 초기 데이터 입력 완료: {seeded:,}행")
