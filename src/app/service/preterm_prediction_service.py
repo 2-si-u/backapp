@@ -2,7 +2,7 @@
 
 연구용 시제품입니다. 1959~1965년 미국 자료로 학습했고 교차검증 AUC가 0.64 안팎으로 구분력이 낮습니다.
 증상일지는 학습 자료에 시점 정보가 없어 확률에 넣지 않고 규칙 기반 신호로만 함께 보여줍니다.
-조회할 때 계산하며 DB에는 저장하지 않습니다.
+모델 결과가 저장되지 않은 기존 검진의 조회에만 사용합니다.
 """
 import json
 import math
@@ -11,7 +11,9 @@ from pathlib import Path
 
 from sqlalchemy import select, func
 
+from app.config.risk_features import LEGACY_FEATURE_SCHEMA_VERSION
 from app.model.fetus_model import Fetus
+from app.model.pregnancy_baseline_model import PregnancyBaseline
 from app.model.pregnancy_record_model import PregnancyRecord
 from app.model.pregnancy_symptom_model import PregnancySymptom
 from app.service.doctor_patient_service import KST
@@ -64,33 +66,43 @@ async def load_diary(db, pregnancy_id, first_day, last_day):
     return list(diary.values())
 
 
+def needs_legacy_prediction(record):
+    return record["feature_schema_version"] == LEGACY_FEATURE_SCHEMA_VERSION and any(
+        run["risk_kind"] == "PRETERM" and run["status"] == "NOT_CONFIGURED"
+        for run in record["predictions"]
+    )
+
+
 async def attach_predictions(db, pregnancy, records):
-    """직렬화된 검진 목록(오래된 순)의 PRETERM 항목을 계산 결과로 바꿉니다."""
-    if not records:
+    """기존 검진에서 저장 결과가 없는 경우에만 조회용 예측을 제공합니다."""
+    legacy_records = [record for record in records if needs_legacy_prediction(record)]
+    if not legacy_records:
         return records
+    baseline = await db.get(PregnancyBaseline, pregnancy.id)
+    prior_births = baseline.previous_births if baseline else None
+    prior_preterm = baseline.previous_preterm_births if baseline else None
     fetus_count = await db.scalar(select(func.count()).select_from(Fetus).where(Fetus.pregnancy_id == pregnancy.id))
     today = datetime.now(KST).date()
     lmp = pregnancy.pregnancy_gestational_reference.astimezone(KST).date()
     latest_id = max(records, key=lambda r: (r["visited_at"], r["id"]))["id"]
-    for record in records:
+    for record in legacy_records:
         visit = datetime.fromisoformat(record["visited_at"]).date()
         values = dict(record["feature_values"] or {})
         if values.get("gestational_age_at_visit_weeks") is None:
             values["gestational_age_at_visit_weeks"] = (visit - lmp).days / 7
         if values.get("parity") is None:
-            values["parity"] = pregnancy.pregnancy_previous_birth
+            values["parity"] = prior_births
         weeks = values["gestational_age_at_visit_weeks"]
 
         # 가장 최근 검진은 오늘까지의 일지를 반영합니다.
         last_day = today if record["id"] == latest_id else visit
         diary = await load_diary(db, pregnancy.id, last_day - timedelta(days=SYMPTOM_DAYS - 1), last_day)
         systolic, diastolic = values.get("systolic_bp_mmhg"), values.get("diastolic_bp_mmhg")
-        signals = evaluate(gest_weeks=weeks, prior_preterm=pregnancy.pregnancy_premature_birth,
+        signals = evaluate(gest_weeks=weeks, prior_preterm=prior_preterm,
             fetus_count=fetus_count, diary=diary,
             blood_pressure=None if systolic is None and diastolic is None else (visit, systolic, diastolic))
 
-        prior = pregnancy.pregnancy_premature_birth
-        values["prior_preterm"] = None if prior is None else float(prior)
+        values["prior_preterm"] = None if prior_preterm is None else float(prior_preterm)
         probability, items, missing, version, average, auc = score(values)
         notes = [reason["text"] for reason in signals["reasons"]]
         if not diary:

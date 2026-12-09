@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select, func
 
 from app.model.fetus_model import Fetus
+from app.model.pregnancy_baseline_model import PregnancyBaseline
 from app.model.pregnancy_record_model import PregnancyRecord
 from app.model.pregnancy_symptom_model import PregnancySymptom
 from app.model.prenatal_record_model import PrenatalRecord
@@ -109,7 +110,8 @@ class PretermTriageService:
             if symptom:
                 entry[1].add(symptom)
 
-        result = evaluate(gest_weeks=gest_days / 7, prior_preterm=pregnancy.pregnancy_premature_birth,
+        baseline = await self.db.get(PregnancyBaseline, pregnancy_id)
+        result = evaluate(gest_weeks=gest_days / 7, prior_preterm=baseline.previous_preterm_births if baseline else None,
             fetus_count=fetus_count, blood_pressure=blood_pressure, diary=list(diary.values()))
         missing = ["자궁경부 길이", "태아 섬유결합소", "질 출혈·양수·규칙적 수축 여부"]
         if blood_pressure is None:
