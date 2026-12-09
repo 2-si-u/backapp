@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from datetime import datetime
 from app.enum.pregnancy_enum import PregnancyStatus
 from app.schema.fetus_schema import FetusCreateDTO, FetusUpdateDTO, FetusVO
@@ -22,7 +22,15 @@ class PregnancyVO(BaseModel):
 
     user_id: int
 
+class PregnancyRegistrationBaselineDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    height_cm: float | None = Field(default=None, ge=1, le=300, strict=True)
+    prepregnancy_weight_kg: float | None = Field(default=None, ge=1, le=500, strict=True)
+
+
 class PregnancyCreateDTO(BaseModel):
+    baseline: PregnancyRegistrationBaselineDTO = Field(default_factory=PregnancyRegistrationBaselineDTO)
     pregnancy_previous_birth: int = Field(default=0, ge=0)  # 이전 출산 횟수 (0 이상)
     pregnancy_gestational_weeks: int | None = Field(default=None, ge=0, le=42)  # 화면에서 입력한 임신 주수 (0~42, 미입력 가능)
     pregnancy_gestational_days: int | None = Field(default=None, ge=0, le=6)  # 화면에서 입력한 임신 일수 (0~6, 미입력 가능)
@@ -42,7 +50,7 @@ class PregnancyCreateDTO(BaseModel):
 
 
 class PregnancyUpdateDTO(BaseModel):
-    pregnancy_previous_birth: int = 0
+    pregnancy_previous_birth: int = Field(default=0, ge=0)
     pregnancy_gestational_weeks: int | None = Field(default=None, ge=0, le=42)  # 화면에서 입력한 임신 주수
     pregnancy_gestational_days: int | None = Field(default=None, ge=0, le=6)  # 화면에서 입력한 임신 일수
     pregnancy_gestational_reference: datetime

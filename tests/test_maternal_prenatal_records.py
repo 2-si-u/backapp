@@ -48,7 +48,8 @@ class MaternalPrenatalRecordsTests(unittest.TestCase):
         record = SimpleNamespace(
             id=2, pregnancy_id=20, doctor_id=3, submission_key="linked-submission", pren_record_title="산전 검진",
             pren_record_visited_at=datetime(2026, 12, 1, 16, tzinfo=timezone.utc),
-            pren_record_examination_notes="검진 기록", pren_record_test_results=None,
+            pren_record_examination_notes="검진 기록", pren_record_test_results="기존 공개 결과",
+            pren_record_private_memo="의료진 전용 메모",
             feature_values={"maternal_weight_kg": 62.4, "systolic_bp_mmhg": 118,
                             "diastolic_bp_mmhg": 76, "private_score": 1},
         )
@@ -60,7 +61,9 @@ class MaternalPrenatalRecordsTests(unittest.TestCase):
         data = result.json()["data"]
         self.assertEqual(data["visit_date"], "2026-12-02")
         self.assertEqual([item["value"] for item in data["measurements"]], ["118 / 76", 62.4])
+        self.assertEqual(data["notes"], "검진 기록\n\n기존 공개 결과")
         self.assertIsNone(data["test_results"])
+        self.assertNotIn("private_memo", data)
         self.assertEqual(data["next_visit"]["title"], "다음 검진")
         criteria = self.db.scalar.call_args.args[0].compile().params
         self.assertEqual(criteria["submission_key_1"], "linked-submission")

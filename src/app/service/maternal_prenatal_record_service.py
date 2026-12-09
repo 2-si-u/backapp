@@ -39,7 +39,7 @@ def record_measurements(values):
     measurements = []
     for field in FEATURES:
         key = field["key"]
-        if not field["enabled"] or key not in numeric:
+        if not field["enabled"] or field.get("input_hidden") or field["source"] == "baseline" or key not in numeric:
             continue
         if pressure_pair and key == SYSTOLIC:
             measurements.append(PrenatalMeasurement(
@@ -64,9 +64,13 @@ async def record_detail(db, record, doctor):
         ))
         if visit is not None:
             next_visit = PrenatalNextVisit(title=visit.reservations_about, scheduled_at=visit.reservations_date)
+    public_notes = "\n\n".join(
+        value.strip() for value in (record.pren_record_examination_notes, record.pren_record_test_results)
+        if value and value.strip()
+    )
     return PrenatalRecordDetail(
         **record_summary(record, doctor).model_dump(),
-        department=doctor.doctor_profession, notes=record.pren_record_examination_notes,
-        test_results=record.pren_record_test_results,
+        department=doctor.doctor_profession, notes=public_notes or None,
+        test_results=None,
         measurements=record_measurements(record.feature_values), next_visit=next_visit,
     )
