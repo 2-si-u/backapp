@@ -1,10 +1,9 @@
 from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request, Form, File, UploadFile, Query
 from pydantic import ValidationError
-from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.postgresql import get_postgresql_db
-from app.model.hospital_directory_model import HospitalDirectory
+from app.repository.hospital_repository import HospitalRepository
 from app.schema.doctor_verification_schema import DoctorApplicationDTO
 from app.service.doctor_license_storage import DoctorLicenseStorage, get_doctor_license_storage
 from app.service.doctor_verification_service import DoctorVerificationService
@@ -67,12 +66,7 @@ async def hospitals(request: Request, query: str = Query(default="", max_length=
     await application_identity(request, service)
     if not query.strip():
         return no_store(JSONResponse(ApiResponseDTO(success=True, message="병원명 또는 주소를 입력해 주세요.", data=[]).model_dump()))
-    q = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    statement = select(HospitalDirectory.id, HospitalDirectory.hospital_name, HospitalDirectory.hospital_address,
-        HospitalDirectory.obgyn_specialist_count).where(HospitalDirectory.is_active).order_by(
-        HospitalDirectory.hospital_name, HospitalDirectory.hospital_address, HospitalDirectory.id).limit(30)
-    statement = statement.where(or_(HospitalDirectory.hospital_name.ilike(f"%{q}%", escape="\\"), HospitalDirectory.hospital_address.ilike(f"%{q}%", escape="\\")))
-    rows = (await db.execute(statement)).all()
+    rows = await HospitalRepository(db).search_active_directory(query)
     data = [{"id": h.id, "hospital_name": h.hospital_name, "hospital_address": h.hospital_address,
         "obgyn_specialist_count": h.obgyn_specialist_count} for h in rows]
     return no_store(JSONResponse(ApiResponseDTO(success=True, message="병원 검색", data=data).model_dump()))
