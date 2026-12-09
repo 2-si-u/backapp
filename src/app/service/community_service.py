@@ -211,6 +211,7 @@ class CommunityService:
                 prefix=prefix or "질문",
                 title=post.post_title,
                 author_name=nickname,
+                author_image_url=await self.s3_service.get_view_url(image_key) if image_key else None,
                 # 100px 썸네일은 목록에서 흐려 보여 원본을 보낸다. 표시 크기에 맞추는 일은 프론트의 이미지 최적화가 맡는다.
                 thumbnail_url=await self._view_url(photo_key, photo_url),
                 like_count=post.post_like,
@@ -218,7 +219,7 @@ class CommunityService:
                 view_count=views,
                 created_at=post.post_created_at,
             )
-            for post, nickname, comments, photo_key, photo_url, views, prefix in rows
+            for post, nickname, comments, photo_key, photo_url, views, prefix, image_key in rows
         ]
         return PostFeedListDTO(
             items=items,
@@ -259,7 +260,10 @@ class CommunityService:
             url = await self._view_url(extra.video_key, extra.video_url)
             videos.insert(0, PostVideoOutDTO(url=url, duration=extra.video_duration or 0))
 
+        image_key = await self.repo.get_profile_image_key(post.user_id)
+
         return PostDetailDTO(
+            author_image_url=await self.s3_service.get_view_url(image_key) if image_key else None,
             id=post.id,
             category=ENUM_TO_CATEGORY.get(post.post_category, post.post_category),
             author_tag=_author_tag(post.post_category),
@@ -315,11 +319,14 @@ class CommunityService:
         return await self.get_like(post_id, user_id)
 
     # 비밀 댓글의 내용은 댓글 작성자와 게시글 작성자에게만 보여 준다.
-    def _to_comment(self, comment: Comment, nickname: str, viewer_id: int | None, owner_id: int) -> CommentItemDTO:
+    async def _to_comment(
+        self, comment: Comment, nickname: str, image_key: str | None, viewer_id: int | None, owner_id: int
+    ) -> CommentItemDTO:
         visible = not comment.comment_is_secret or viewer_id in (comment.user_id, owner_id)
         return CommentItemDTO(
             id=comment.id,
             author_name=nickname,
+            author_image_url=await self.s3_service.get_view_url(image_key) if image_key else None,
             content=comment.comment_content if visible else SECRET_COMMENT_TEXT,
             is_secret=comment.comment_is_secret,
             is_mine=viewer_id == comment.user_id,
@@ -329,14 +336,17 @@ class CommunityService:
     async def list_comments(self, post_id: int, viewer_id: int | None) -> list[CommentItemDTO]:
         owner_id = await self._require_post(post_id)
         rows = await self.repo.list_comments(post_id)
-        return [self._to_comment(comment, nickname, viewer_id, owner_id) for comment, nickname in rows]
+        return [
+            await self._to_comment(comment, nickname, image_key, viewer_id, owner_id)
+            for comment, nickname, image_key in rows
+        ]
 
     async def create_comment(self, post_id: int, user_id: int, dto: CommentCreateDTO) -> CommentItemDTO:
         owner_id = await self._require_post(post_id)
-        comment, nickname = await self.repo.create_comment(
+        comment, nickname, image_key = await self.repo.create_comment(
             Comment(post_id=post_id, user_id=user_id, comment_content=dto.content)
         )
-        return self._to_comment(comment, nickname, user_id, owner_id)
+        return await self._to_comment(comment, nickname, image_key, user_id, owner_id)
 
     async def delete_comment(self, post_id: int, comment_id: int, user_id: int) -> None:
         await self._require_post(post_id)
