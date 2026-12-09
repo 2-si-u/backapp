@@ -88,4 +88,5 @@ class DirectorySearchTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "no-store")
         statement = self.db.execute.call_args.args[0]
         self.assertIn("hospitals.is_active", str(statement))
+        self.assertNotIn("LIMIT", str(statement))
         self.assertIn("%\\%\\_%", statement.compile().params.values())
