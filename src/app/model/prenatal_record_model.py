@@ -31,7 +31,8 @@ class PrenatalRecord(Base):
     pren_record_confirmed_due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 병원 확인 출산 예정일
     pren_record_examination_notes: Mapped[str | None] = mapped_column(Text)  # 검진 내용
     pren_record_ehg: Mapped[str | None] = mapped_column(Text)  # EHG 수치 (ERD 타입 미정 - 추후 따로 ehg 타입 생성 예정)
-    pren_record_test_results: Mapped[str | None] = mapped_column(Text)  # 검사 결과
+    pren_record_test_results: Mapped[str | None] = mapped_column(Text)  # 기존 산모 공개 검사 결과
+    pren_record_private_memo: Mapped[str | None] = mapped_column(Text)  # 작성 의료진 전용 메모
     pren_record_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(KST))  # 작성 일시
 
     # 관계

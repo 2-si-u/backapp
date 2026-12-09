@@ -62,6 +62,7 @@ class DoctorRecordTests(unittest.IsolatedAsyncioTestCase):
                     row.id = 60
 
         db = SimpleNamespace(add=added.append, scalar=AsyncMock(return_value=None),
+            scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: ["NOT_CONFIGURED", "NOT_CONFIGURED"])),
             flush=AsyncMock(side_effect=flush), commit=AsyncMock(side_effect=commit))
         service = DoctorRecordService(db)
         service.require_care = AsyncMock(return_value=SimpleNamespace(id=2, user_id=7))

@@ -44,10 +44,41 @@ class RevisionTests(unittest.IsolatedAsyncioTestCase):
     def test_snapshot_does_not_alias_mutable_features(self):
         now=datetime.now(timezone.utc)
         row=SimpleNamespace(pren_record_title="검진",pren_record_visited_at=now,pren_record_examination_notes=None,
-            pren_record_test_results=None,feature_schema_version="draft-v1",feature_values={"parity":0},fetus_id=None,
+            pren_record_test_results=None,pren_record_private_memo=None,feature_schema_version="draft-v1",feature_values={"parity":0},fetus_id=None,
             pren_record_confirmed_due_date=None,pren_record_ehg="보존",pren_record_created_at=now)
         before=record_snapshot(row);row.feature_values["parity"]=1
         self.assertEqual(before["feature_values"]["parity"],0);self.assertEqual(before["ehg"],"보존")
+
+    async def test_memo_is_excluded_from_shared_record_and_revision_changes(self):
+        now = datetime.now(timezone.utc)
+        previous = SimpleNamespace(record_version=1, snapshot={"private_memo": "이전 비공개 메모"})
+        latest = SimpleNamespace(id=2, record_version=2, snapshot={"private_memo": "현재 비공개 메모"},
+            reason="항목 정정", created_at=now)
+        record = SimpleNamespace(id=10, pregnancy_id=20, doctor_id=30, record_version=2,
+            record_updated_at=now, pren_record_visited_at=now, pren_record_title="검진",
+            pren_record_examination_notes="공개 내용", pren_record_test_results="",
+            pren_record_private_memo="현재 비공개 메모", feature_values={}, feature_schema_version="risk-v1")
+
+        def rows(items):
+            return SimpleNamespace(all=lambda: items)
+
+        db = SimpleNamespace(scalar=AsyncMock(return_value=2), scalars=AsyncMock())
+        service = DoctorRecordService(db)
+        db.scalars.return_value = rows([])
+        shared, = await service.serialize_records(None, [record])
+        owned, = await service.serialize_records(30, [record])
+        self.assertNotIn("private_memo", shared)
+        self.assertEqual(owned["private_memo"], "현재 비공개 메모")
+
+        db.scalars.side_effect = [rows([latest]), rows([previous]), rows([]), rows([])] * 2
+        shared_history = await service._history_data(record, 1, 1)
+        owner_history = await service._history_data(record, 1, 1, include_private=True)
+        shared_revision, = shared_history["revisions"]
+        owner_revision, = owner_history["revisions"]
+        self.assertEqual(shared_revision["snapshot"], {})
+        self.assertEqual(shared_revision["changes"], [])
+        self.assertEqual(owner_revision["snapshot"]["private_memo"], "현재 비공개 메모")
+        self.assertEqual(owner_revision["changes"][0]["field"], "private_memo")
 
     async def test_correction_checks_ownership_before_request_lookup(self):
         db=SimpleNamespace(scalar=AsyncMock())
