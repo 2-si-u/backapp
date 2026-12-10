@@ -14,7 +14,7 @@ from app.model.post_model import Post
 from app.model.comment_model import Comment
 from app.model.user_model import User
 from app.model.post_extra_model import (
-    PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
+    PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPlace, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
 )
 
 # 인기 점수 = 좋아요 수 * POPULAR_LIKE_WEIGHT + 조회수
@@ -74,6 +74,7 @@ class CommunityRepository:
             await self.db.execute(delete(PostPhoto).where(PostPhoto.post_id == post_id, PostPhoto.id.not_in(keep_photo_ids)))
             await self.db.execute(delete(PostVideo).where(PostVideo.post_id == post_id, PostVideo.id.not_in(keep_video_ids)))
             await self.db.execute(delete(PostPlaceCoord).where(PostPlaceCoord.post_id == post_id))
+            await self.db.execute(delete(PostPlace).where(PostPlace.post_id == post_id))
             await self.db.execute(delete(PostPollSetting).where(PostPollSetting.post_id == post_id))
             for row in attachments:
                 row.post_id = post_id
@@ -232,6 +233,12 @@ class CommunityRepository:
     async def get_videos(self, post_id: int) -> list[PostVideo]:
         result = await self.db.execute(
             select(PostVideo).where(PostVideo.post_id == post_id).order_by(PostVideo.video_order, PostVideo.id)
+        )
+        return list(result.scalars().all())
+
+    async def get_places(self, post_id: int) -> list[PostPlace]:
+        result = await self.db.execute(
+            select(PostPlace).where(PostPlace.post_id == post_id).order_by(PostPlace.place_order, PostPlace.id)
         )
         return list(result.scalars().all())
 
