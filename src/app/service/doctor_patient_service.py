@@ -1,13 +1,16 @@
 """로그인 의료진과 임신의 연결만 조회합니다. 다른 의료진 ID를 입력받지 않습니다."""
 from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from app.model.doctor_model import Doctor
 from app.model.pregnancy_model import Pregnancy
 from app.model.pregnancy_care_link_model import PregnancyCareLink as Link
 from app.model.user_model import User
 from app.model.fetus_model import Fetus
+from app.model.prenatal_record_model import PrenatalRecord
+from app.model.risk_analysis_model import RiskPredictionRun
 from app.service.user_notification_service import add_user_notification, queue_notification_push
+from app.util.delivery_date_util import predicted_delivery_date
 from app.util.gestation_util import effective_reference
 
 KST = timezone(timedelta(hours=9))
@@ -120,6 +123,34 @@ class DoctorPatientService:
             queue_notification_push(background, notice)
         return {"id": link.id, "status": decision}
 
+    async def _latest_delivery_dates(self, doctor_id, pregnancy_ids):
+        if not pregnancy_ids:
+            return {}
+
+        record = PrenatalRecord
+        run = RiskPredictionRun
+        latest_run = select(func.max(run.id)).where(
+            run.prenatal_record_id == record.id,
+            run.record_version == record.record_version,
+            run.risk_kind == "PRETERM",
+        ).correlate(record).scalar_subquery()
+        rows = (await self.db.execute(
+            select(
+                record.pregnancy_id, record.pren_record_visited_at,
+                run.input_snapshot["검진일수_LMP기준"], run.result_payload["predicted_delivery_weeks"],
+            ).select_from(record).join(run, run.id == latest_run).where(
+                record.pregnancy_id.in_(pregnancy_ids), record.doctor_id == doctor_id,
+                run.status == "SUCCEEDED",
+            ).order_by(record.pren_record_visited_at.desc(), record.id.desc())
+        )).all()
+        dates = {}
+        for pregnancy_id, visited_at, gestational_day, weeks in rows:
+            if pregnancy_id not in dates:
+                prediction = predicted_delivery_date(visited_at, gestational_day, weeks)
+                if prediction is not None:
+                    dates[pregnancy_id] = prediction
+        return dates
+
     async def list_connections(self, doctor_id):
         rows = (await self.db.execute(select(Link, Pregnancy, User).join(Pregnancy,
             Link.pregnancy_id == Pregnancy.id).join(User, Pregnancy.user_id == User.id).where(
@@ -148,6 +179,10 @@ class DoctorPatientService:
                 "mother_phone": user.user_phone, "baby_names": names.get(pregnancy.id, []),
                 "weeks": total_days // 7 if total_days is not None else None, "days": total_days % 7 if total_days is not None else None,
                 "due_date": pregnancy.pregnancy_due_date.isoformat() if pregnancy.pregnancy_due_date else None,
+                "due_date_at_40_weeks": (effective_reference(pregnancy) + timedelta(weeks=40)).isoformat(),
                 "status": "active" if active else "ended", "pregnancy_status": pregnancy.pregnancy_status,
                 "ended_on": pregnancy.pregnancy_ended_on.astimezone(KST).isoformat() if pregnancy.pregnancy_ended_on else None})
+        delivery_dates = await self._latest_delivery_dates(doctor_id, seen)
+        for patient in patients:
+            patient["predicted_delivery_date"] = delivery_dates.get(patient["pregnancy_id"])
         return {"patients": patients, "requests": requests}

@@ -15,6 +15,7 @@ from app.schema.clinical_record_access_schema import DirectoryPregnancyStatus
 from app.service.doctor_record_service import DoctorRecordService
 from app.service.doctor_sharing_service import approved_links
 from app.service.doctor_patient_service import KST, gestational_days, pregnancy_active
+from app.util.gestation_util import effective_reference
 
 
 def masked_name(name):
@@ -40,11 +41,16 @@ def pregnancy_summary(pregnancy, name, baby_names):
     active = pregnancy_active(pregnancy)
     reference_date = pregnancy.pregnancy_ended_on if not active else None
     days = gestational_days(pregnancy, reference_date) if active or reference_date else None
+    due_date = (
+        pregnancy.pregnancy_due_date.astimezone(KST)
+        if pregnancy.pregnancy_due_date
+        else effective_reference(pregnancy) + timedelta(weeks=40)
+    )
     return {
         "pregnancy_id": pregnancy.id, "mother_name": name, "baby_names": baby_names,
         "weeks": days // 7 if days is not None else None,
         "days": days % 7 if days is not None else None,
-        "due_date": pregnancy.pregnancy_due_date.astimezone(KST).isoformat() if pregnancy.pregnancy_due_date else None,
+        "due_date": due_date.isoformat(),
         "pregnancy_status": "active" if active else "ended",
         "ended_on": pregnancy.pregnancy_ended_on.astimezone(KST).isoformat() if pregnancy.pregnancy_ended_on else None,
     }
