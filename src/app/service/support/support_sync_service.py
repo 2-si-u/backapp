@@ -115,8 +115,9 @@ class SupportApiKeyMissingError(Exception):
     pass
 
 
-# 수동 실행(스크립트·관리자 API)의 공통 입구: 키 확인 → 잠금 → 수집
-async def run_support_sync() -> SupportSyncResultDTO:
+# 수집의 공통 입구(스크립트·관리자 API·스케줄러): 키 확인 → 잠금 → 수집
+# needed 를 주면 잠금을 잡은 뒤 물어보고, False 면 수집하지 않고 None 을 돌려준다.
+async def run_support_sync(needed=None) -> SupportSyncResultDTO | None:
     api_key = os.getenv("SUPPORT_GOV24_API_KEY", "").strip()
     if not api_key:
         raise SupportApiKeyMissingError("SUPPORT_GOV24_API_KEY 가 설정되지 않았습니다.")
@@ -124,5 +125,8 @@ async def run_support_sync() -> SupportSyncResultDTO:
         if not locked:
             raise SupportSyncRunningError("이미 수집이 실행 중입니다.")
         async with AsyncSessionLocal() as db, httpx.AsyncClient() as http:
+            repo = SupportPolicyRepository(db)
+            if needed and not await needed(repo):
+                return None
             client = Gov24Client(http, api_key, int(os.getenv("SUPPORT_API_MAX_CALLS") or 500))
-            return await SupportSyncService(SupportPolicyRepository(db), client).sync()
+            return await SupportSyncService(repo, client).sync()

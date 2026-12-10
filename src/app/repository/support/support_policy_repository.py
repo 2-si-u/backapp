@@ -5,7 +5,7 @@ from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.enum.support.support_enum import ApplyPeriodTypeEnum, SupportCategoryEnum, SupportSortEnum, SupportStatusEnum
+from app.enum.support.support_enum import ApplyPeriodTypeEnum, SupportCategoryEnum, SupportSearchScopeEnum, SupportSortEnum, SupportStatusEnum
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.support.support_policy_model import SupportPolicy
 from app.model.support.support_sync_model import SupportSyncRun
@@ -17,6 +17,13 @@ CHUNK_SIZE = 500  # 한 번의 SQL에 넣는 최대 행 수
 MEDICAL_WORDS = ("의료비", "진료비", "검사비", "시술비", "치료비")
 # 값이 달라졌는지 비교할 컬럼 (중복 판단 기준인 source, external_id 는 제외)
 COMPARE_COLUMNS = [name for name in SupportPolicyDTO.model_fields if name not in ("source", "external_id")] + ["status"]
+# 검색 범위별로 찾을 칸
+SEARCH_COLUMNS = {
+    SupportSearchScopeEnum.ALL: (SupportPolicy.title, SupportPolicy.summary, SupportPolicy.target, SupportPolicy.agency),
+    SupportSearchScopeEnum.TITLE: (SupportPolicy.title,),
+    SupportSearchScopeEnum.CONTENT: (SupportPolicy.summary, SupportPolicy.target),
+    SupportSearchScopeEnum.AGENCY: (SupportPolicy.agency,),
+}
 
 
 # 신규는 등록하고, 이미 있으면 갱신하는 SQL을 만든다. updated_at 은 내용이 바뀐 경우에만 바뀐다.
@@ -64,6 +71,10 @@ class SupportPolicyRepository:
         return await self.db.scalar(select(func.count(SupportPolicy.id)).where(
             SupportPolicy.source == source, SupportPolicy.status == SupportStatusEnum.ACTIVE))
 
+    # 저장된 정책이 하나라도 있는지 확인한다.
+    async def has_policies(self) -> bool:
+        return await self.db.scalar(select(SupportPolicy.id).limit(1)) is not None
+
     # 이번 수집(now)에서 확인되지 않은 활성 정책을 비활성화하고 건수를 돌려준다.
     async def deactivate_missing(self, source: str, now: datetime) -> int:
         result = await self.db.execute(update(SupportPolicy).where(
@@ -76,19 +87,24 @@ class SupportPolicyRepository:
     async def find_policies(
         self, category: SupportCategoryEnum | None, region: str | None, keyword: str | None,
         sort: SupportSortEnum, offset: int, limit: int, today: date, medical: bool = False,
+        fields: list[str] | None = None, scope: SupportSearchScopeEnum = SupportSearchScopeEnum.ALL,
     ):
         conditions = visible_conditions(today)
         if category:
             conditions.append(SupportPolicy.category == category)
+        if fields:  # 서비스분야 중 하나라도 맞으면 보여준다.
+            conditions.append(SupportPolicy.service_field.in_(fields))
         if medical:
             conditions.append(or_(*[SupportPolicy.title.contains(word) for word in MEDICAL_WORDS]))
         if region:  # 원본에 지역 필드가 없어 담당 기관명("서울특별시 강서구")으로 찾는다.
             conditions.append(SupportPolicy.agency.icontains(region, autoescape=True))
         if keyword:  # 입력의 %, _ 는 글자로 취급한다.
-            columns = (SupportPolicy.title, SupportPolicy.summary, SupportPolicy.target, SupportPolicy.agency)
+            columns = SEARCH_COLUMNS[scope]
             conditions.append(or_(*[column.icontains(keyword, autoescape=True) for column in columns]))
 
-        latest = [SupportPolicy.source_updated_at.desc().nulls_last(), SupportPolicy.id.desc()]
+        # 최신순: 새로 등록된 정책이 맨 앞에 오고, 등록일이 같으면 최근 수정 순
+        latest = [SupportPolicy.source_created_at.desc().nulls_last(),
+                  SupportPolicy.source_updated_at.desc().nulls_last(), SupportPolicy.id.desc()]
         # 마감 임박순: 마감일이 가까운 것부터, 마감일이 없는 것은 뒤에 최신순으로
         order_by = [SupportPolicy.apply_end_date.asc().nulls_last(), *latest] if sort == SupportSortEnum.DEADLINE else latest
         total = await self.db.scalar(select(func.count(SupportPolicy.id)).where(*conditions))

@@ -47,3 +47,26 @@ class FilterTests(unittest.TestCase):
         self.assertEqual((policy.contact, policy.target, policy.apply_url), ("보건소/000", None, None))
         self.assertEqual(policy.apply_period_type, "ALWAYS")
         self.assertEqual(policy.source_updated_at.isoformat(), "2026-12-01T09:30:00+09:00")
+
+
+class OpenStartTests(unittest.TestCase):
+    # 시작일만 적은 글은 시작일을 남긴다. 다른 말이 섞이면 해석하지 않는다.
+    def test_open_start(self):
+        for text in ("2027년 1월 1일 ~", "2027. 1. 1. 부터"):
+            self.assertEqual(parse_apply_period(text), ("UNKNOWN", date(2027, 1, 1), None), text)
+        self.assertEqual(parse_apply_period("2027년 1월 1일 이후 출생아"), ("UNKNOWN", None, None))
+
+    # 줄여 쓴 기간도 마감일을 읽는다. 연도가 없거나 기간이 여러 개면 추측하지 않는다.
+    def test_short_range(self):
+        cases = {
+            "2026.3.1. ~ 12.6 ※ 예산소진으로 사업종료": date(2026, 12, 6),
+            "’25. 7. 21. ~ '25. 11. 21": date(2025, 11, 21),
+            "2026-6~2026-10": date(2026, 10, 31),
+            "2026년 6월 17일 ~ 30일": date(2026, 6, 30),
+            "[4차] 2026년 11월 2일 ~ 11월 13일": date(2026, 11, 13),
+            "2026. 10.~2027. 4.": date(2027, 4, 30),
+        }
+        for text, end in cases.items():
+            self.assertEqual(parse_apply_period(text)[2], end, text)
+        for text in ("1월~2월", "2026.1.1~6.30, 7.1~12.31", "2026-01-02", "2026년 1월부터 예산 소진 시까지"):
+            self.assertIsNone(parse_apply_period(text)[2], text)

@@ -34,3 +34,10 @@ class SupportSyncStatusEnum(StrEnum):
 class SupportSortEnum(StrEnum):
     LATEST = "LATEST"      # 최신순 (원본 수정일)
     DEADLINE = "DEADLINE"  # 마감 임박순
+
+
+class SupportSearchScopeEnum(StrEnum):
+    ALL = "ALL"          # 제목·요약·대상·기관
+    TITLE = "TITLE"      # 제목
+    CONTENT = "CONTENT"  # 요약·대상
+    AGENCY = "AGENCY"    # 담당 기관

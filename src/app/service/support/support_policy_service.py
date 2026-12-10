@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import Depends, HTTPException
 
-from app.enum.support.support_enum import SupportCategoryEnum, SupportSortEnum
+from app.enum.support.support_enum import SupportCategoryEnum, SupportSortEnum, SupportSearchScopeEnum
 from app.repository.support.support_lock_repository import is_support_sync_running
 from app.repository.support.support_policy_repository import SupportPolicyRepository, get_support_policy_repository
 from app.schema.common_schema import PageResponseDTO
@@ -21,9 +21,10 @@ class SupportPolicyService:
     async def get_policies(
         self, category: SupportCategoryEnum | None, region: str | None, keyword: str | None,
         sort: SupportSortEnum, offset: int, limit: int, medical: bool = False,
+        fields: list[str] | None = None, scope: SupportSearchScopeEnum = SupportSearchScopeEnum.ALL,
     ) -> PageResponseDTO[SupportPolicyItemDTO]:
         total, rows = await self.repo.find_policies(
-            category, (region or "").strip(), (keyword or "").strip(), sort, offset, limit, datetime.now(KST).date(), medical)
+            category, (region or "").strip(), (keyword or "").strip(), sort, offset, limit, datetime.now(KST).date(), medical, fields, scope)
         return PageResponseDTO[SupportPolicyItemDTO](
             total_count=total,
             total_pages=max(1, math.ceil(total / limit)),

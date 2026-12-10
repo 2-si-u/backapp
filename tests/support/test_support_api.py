@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
 from app.api.support import router
-from app.repository.support.support_policy_repository import SupportPolicyRepository, get_support_policy_repository
+from app.repository.support.support_policy_repository import SupportPolicyRepository, visible_conditions, get_support_policy_repository
 from app.schema.support.support_policy_schema import SupportSyncResultDTO
 from app.service.admin_auth_service import AdminAuthService, get_admin_auth_service, require_admin
 from app.service.support.support_sync_service import SupportSyncRunningError, run_support_sync
@@ -63,6 +63,12 @@ class PublicApiTests(unittest.TestCase):
         item = self.client.get("/support-policies?medical=true").json()["data"]["items"][0]
         self.assertIs(self.repo.find_policies.await_args.args[7], True)
         self.assertTrue(item["sourceCreatedAt"] and item["lastSyncedAt"])
+
+    # 시작 예정 사업은 남기고, 서비스분야·검색 범위가 SQL 에 들어간다.
+    def test_field_and_scope(self):
+        self.client.get("/support-policies?field=a&field=b&scope=TITLE")
+        self.assertEqual(self.repo.find_policies.await_args.args[8:10], (["a", "b"], "TITLE"))
+        self.assertNotIn("apply_start_date", " ".join(str(c) for c in visible_conditions(date(2026, 12, 9))))
 
     # 잘못된 값은 422
     def test_validation(self):
@@ -153,3 +159,4 @@ class QueryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("100/%", compiled.params.values())
         await SupportPolicyRepository(db).find_policies(None, "", "", "LATEST", 0, 10, date(2026, 12, 8), medical=True)
         self.assertIn("의료비", db.scalars.await_args.args[0].compile(dialect=postgresql.dialect()).params.values())
+        self.assertIn("ORDER BY support_policies.source_created_at DESC", str(db.scalars.await_args.args[0].compile(dialect=postgresql.dialect())))
