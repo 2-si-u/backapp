@@ -6,6 +6,7 @@ from .post_model import Post
 from .comment_model import Comment
 from .relationship_model import Relationship
 from .pregnancy_model import Pregnancy
+from .pregnancy_baseline_model import PregnancyBaseline
 from .fetus_model import Fetus
 from .pregnancy_record_model import PregnancyRecord
 from .pregnancy_symptom_model import PregnancySymptom

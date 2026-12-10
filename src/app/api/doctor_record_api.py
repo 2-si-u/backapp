@@ -11,7 +11,7 @@ from app.schema.doctor_record_schema import DoctorRecordCreateDTO, DoctorRecordC
 from app.service.doctor_record_service import DoctorRecordService
 from app.config.risk_features import FEATURES, FEATURE_SCHEMA_VERSION
 from app.service.preterm_triage_service import PretermTriageService
-from app.service.preterm_prediction_service import attach_predictions
+from app.service.preterm_prediction_service import attach_predictions, needs_legacy_prediction
 
 router = APIRouter()
 
@@ -23,7 +23,13 @@ async def recent_records(doctor: DoctorSessionDTO = Depends(approved_doctor), db
 
 @router.get("/feature-schema")
 async def feature_schema(doctor: DoctorSessionDTO = Depends(approved_doctor)):
-    return response({"version": FEATURE_SCHEMA_VERSION, "provisional": True, "features": FEATURES})
+    return response({"version": FEATURE_SCHEMA_VERSION, "provisional": False, "features": FEATURES})
+
+
+@router.get("/pregnancies/{pregnancy_id}/exam-baseline")
+async def exam_baseline(pregnancy_id: int, doctor: DoctorSessionDTO = Depends(approved_doctor),
+                        db: AsyncSession = Depends(get_postgresql_db)):
+    return response(await DoctorRecordService(db).exam_baseline(doctor.id, pregnancy_id))
 
 
 @router.get("/model-report")
@@ -42,8 +48,9 @@ async def preterm_triage(pregnancy_id: int, doctor: DoctorSessionDTO = Depends(a
 async def records(pregnancy_id: int, doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
     service = DoctorRecordService(db)
     data = await service.records(doctor.id, pregnancy_id)
-    pregnancy = await service.require_care(doctor.id, pregnancy_id)
-    await attach_predictions(db, pregnancy, data["records"])
+    if any(needs_legacy_prediction(record) for record in data["records"]):
+        pregnancy = await service.require_care(doctor.id, pregnancy_id)
+        await attach_predictions(db, pregnancy, data["records"])
     return response(data)
 
 
@@ -71,6 +78,13 @@ async def correct(pregnancy_id: int, record_id: int, values: DoctorRecordCorrect
                   doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
     check_origin(request)
     return response(await DoctorRecordService(db).correct(doctor.id, pregnancy_id, record_id, values))
+
+
+@router.post("/pregnancies/{pregnancy_id}/records/{record_id}/predictions")
+async def recalculate(pregnancy_id: int, record_id: int, request: Request,
+                      doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
+    check_origin(request)
+    return response(await DoctorRecordService(db).recalculate(doctor.id, pregnancy_id, record_id))
 
 
 @router.get("/pregnancies/{pregnancy_id}/records/{record_id}/history")

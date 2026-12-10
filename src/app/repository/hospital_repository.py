@@ -1,5 +1,5 @@
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enum.hospital_enum import HospitalTypeEnum
@@ -26,6 +26,21 @@ def nestep_hospitals_query():
 class HospitalRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def search_active_directory(self, query: str):
+        query = query.strip()
+        if not query:
+            return []
+
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        statement = select(
+            Hospital.id, Hospital.hospital_name, Hospital.hospital_address, Hospital.obgyn_specialist_count,
+        ).where(
+            Hospital.is_active.is_(True),
+            or_(Hospital.hospital_name.ilike(pattern, escape="\\"), Hospital.hospital_address.ilike(pattern, escape="\\")),
+        ).order_by(Hospital.hospital_name, Hospital.hospital_address, Hospital.id)
+        return (await self.db.execute(statement)).all()
 
     async def get_hospitals(self, hospital_type: HospitalTypeEnum | None = None) -> list[Hospital]:
         # 현재 규모에서는 목록 전체를 전달하고 지도 범위 필터는 프론트에서 처리합니다.

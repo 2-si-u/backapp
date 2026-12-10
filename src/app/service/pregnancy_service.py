@@ -14,12 +14,23 @@ class PregnancyService:
     def __init__(self, repo: PregnancyRepository):
         self.repo = repo
 
+    async def pregnancy_vo(self, pregnancy) -> PregnancyVO:
+        data = PregnancyVO.model_validate(pregnancy, from_attributes=True)
+        baseline = await self.repo.find_baseline(pregnancy.id)
+        if baseline is None:
+            return data
+        return data.model_copy(update={
+            "pregnancy_previous_birth": baseline.previous_births,
+            "pregnancy_premature_birth": baseline.previous_preterm_births,
+            "pregnancy_miscarriage": baseline.previous_miscarriages,
+        })
+
     # 로그인한 사용자의 현재 임신 중(PREBIRTH) 정보 조회 (없으면 None)
     async def get_current_pregnancy(self, user_id: int) -> PregnancyVO | None:
         pregnancy = await self.repo.find_prebirth_by_user_id(user_id)
         if pregnancy is None:
             return None
-        return PregnancyVO.model_validate(pregnancy, from_attributes=True)
+        return await self.pregnancy_vo(pregnancy)
 
     # 임신 정보 + 태아 정보 등록
     async def create_pregnancy(self, user_id: int, dto: PregnancyCreateDTO) -> dict:
@@ -34,7 +45,7 @@ class PregnancyService:
         pregnancy = await self.repo.create_pregnancy_with_fetuses(user_id, dto)
         fetuses = await self.repo.find_fetuses_by_pregnancy_id(pregnancy.id)
         return {
-            "pregnancy": PregnancyVO.model_validate(pregnancy, from_attributes=True),
+            "pregnancy": await self.pregnancy_vo(pregnancy),
             "fetuses": [FetusVO.model_validate(f, from_attributes=True) for f in fetuses],
         }
 
@@ -82,7 +93,7 @@ class PregnancyService:
         end_requests = await self.repo.update_pregnancy_with_fetuses(pregnancy, dto, fetuses)
         fetuses = await self.repo.find_fetuses_by_pregnancy_id(pregnancy.id)
         return {
-            "pregnancy": PregnancyVO.model_validate(pregnancy, from_attributes=True),
+            "pregnancy": await self.pregnancy_vo(pregnancy),
             "fetuses": [FetusVO.model_validate(f, from_attributes=True) for f in fetuses],
             "end_requests": [PregnancyEndRequestVO.model_validate(r, from_attributes=True) for r in end_requests],
         }

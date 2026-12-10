@@ -1,7 +1,11 @@
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
-from app.service.preterm_triage_service import evaluate
+from app.model.pregnancy_baseline_model import PregnancyBaseline
+from app.service.doctor_patient_service import KST
+from app.service.preterm_triage_service import PretermTriageService, evaluate
 
 DAY = date(2026, 12, 1)
 
@@ -32,6 +36,23 @@ class PretermTriageTests(unittest.TestCase):
         self.assertEqual(run(prior_preterm=1), "NEXT_VISIT")
         self.assertEqual(run(fetus_count=2), "NEXT_VISIT")
         self.assertEqual(run(gest_weeks=37, prior_preterm=1, fetus_count=2), "NO_SIGNAL")
+
+
+class PretermTriageLookupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recent_signals_use_shared_baseline_and_accept_missing_history(self):
+        pregnancy = SimpleNamespace(pregnancy_status="PREBIRTH", pregnancy_ended_on=None,
+            pregnancy_gestational_reference=datetime.now(KST) - timedelta(weeks=20))
+        db = SimpleNamespace(
+            get=AsyncMock(side_effect=[PregnancyBaseline(pregnancy_id=3, previous_preterm_births=2), None]),
+            scalar=AsyncMock(return_value=1),
+            scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [])),
+            execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [])),
+        )
+        with patch("app.service.preterm_triage_service.DoctorRecordService.require_care", return_value=pregnancy):
+            with_history = await PretermTriageService(db).assess(5, 3)
+            missing_history = await PretermTriageService(db).assess(5, 3)
+        self.assertEqual(with_history["reasons"][0]["text"], "과거 조산 2회")
+        self.assertEqual(missing_history["reasons"], [])
 
 
 if __name__ == "__main__":
