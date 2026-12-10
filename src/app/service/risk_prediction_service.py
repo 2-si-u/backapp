@@ -1,10 +1,11 @@
-"""저장된 산모 분류 및 CPP 조산 회귀 모델의 입력 변환과 추론."""
+"""저장된 산모 분류(LightGBM 순서형) 및 CPP 조산 회귀 모델의 입력 변환과 추론."""
 
 import json
 import logging
+import operator
 from datetime import datetime, timezone
 from functools import lru_cache
-from math import exp, isclose, isfinite, nan
+from math import ceil, exp, floor, isclose, isfinite, nan
 from pathlib import Path
 
 from app.config.risk_features import FEATURE_MAP
@@ -12,11 +13,20 @@ from app.service.doctor_patient_service import KST
 
 
 WEIGHTS = Path(__file__).resolve().parents[1] / "config" / "risk_weights"
-MODEL_VERSIONS = {"MATERNAL": "maternal-catboost-20261126", "PRETERM": "cpp-22-catboost-4x-20261210"}
+MODEL_VERSIONS = {"MATERNAL": "maternal-lightgbm-20261210", "PRETERM": "cpp-22-catboost-4x-20261210"}
 MATERNAL_COLUMNS = (
     "age", "temperature_c", "heart_rate_bpm", "systolic_bp_mmhg",
     "diastolic_bp_mmhg", "bmi_kg_m2", "hba1c_percent", "fasting_glucose_mg_dl",
 )
+MATERNAL_WEIGHT_FILES = ("maternal_ge1.txt", "maternal_ge2.txt")
+# 화면에 안내할 때 쓰는 이름입니다. 나이·BMI는 입력 폼 항목이 아니라 계산값입니다.
+MATERNAL_LABELS = {
+    "age": "산모 나이(생년월일)", "bmi_kg_m2": "BMI(키·검진 당시 체중)",
+    **{key: FEATURE_MAP[key]["label"] for key in (
+        "temperature_c", "heart_rate_bpm", "systolic_bp_mmhg", "diastolic_bp_mmhg",
+        "hba1c_percent", "fasting_glucose_mg_dl")},
+}
+RULE_OPERATORS = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt}
 BASELINE_COLUMNS = {
     "이전임신_횟수": "previous_pregnancies",
     "이전생존출생_횟수": "previous_live_births",
@@ -142,72 +152,144 @@ def cpp_contract():
     return settings["입력 컬럼"], settings["범주형"]
 
 
+@lru_cache(maxsize=1)
+def maternal_contract():
+    """산모 모델의 입력 컬럼·학습 범위·임상 규칙입니다. 범위는 바깥쪽으로 소수 둘째 자리에서 올림해 비교하고 표시합니다."""
+    settings = json.loads((WEIGHTS / "maternal.json").read_text(encoding="utf-8-sig"))
+    if tuple(settings["입력컬럼"]) != MATERNAL_COLUMNS or settings["라벨"] != ["low risk", "mid risk", "high risk"]:
+        raise ValueError("Unexpected maternal model contract")
+    ranges = {
+        key: (floor(round(low * 100, 6)) / 100, ceil(round(high * 100, 6)) / 100)
+        for key, (low, high) in settings["학습범위"].items()
+    }
+    return ranges, settings["임상규칙"]
+
+
 @lru_cache(maxsize=2)
 def load_model(kind):
-    from catboost import CatBoostClassifier, CatBoostRegressor
-
     if kind == "MATERNAL":
-        model = CatBoostClassifier().load_model(str(WEIGHTS / "maternal.cbm"))
-        if tuple(model.feature_names_) != MATERNAL_COLUMNS or list(model.classes_) != [0, 1, 2]:
+        import lightgbm
+
+        # 모델 파일은 줄바꿈이 바뀌면(Windows CRLF) 읽을 수 없으므로 LF로 맞춰 읽습니다.
+        boosters = tuple(
+            lightgbm.Booster(model_str=(WEIGHTS / name).read_bytes().replace(b"\r\n", b"\n").decode("utf-8"))
+            for name in MATERNAL_WEIGHT_FILES
+        )
+        if any(tuple(booster.feature_name()) != MATERNAL_COLUMNS for booster in boosters):
             raise ValueError("Unexpected maternal model contract")
-    else:
-        model = CatBoostRegressor().load_model(str(WEIGHTS / "preterm.cbm"))
-        columns, categories = cpp_contract()
-        if model.feature_names_ != columns or [columns[i] for i in model.get_cat_feature_indices()] != categories:
-            raise ValueError("Unexpected CPP model contract")
+        return boosters
+    from catboost import CatBoostRegressor
+
+    model = CatBoostRegressor().load_model(str(WEIGHTS / "preterm.cbm"))
+    columns, categories = cpp_contract()
+    if model.feature_names_ != columns or [columns[i] for i in model.get_cat_feature_indices()] != categories:
+        raise ValueError("Unexpected CPP model contract")
     return model
+
+
+def maternal_notes(inputs):
+    """입력 누락, 학습 범위 밖 값, 적용된 임상 최소 위험도 규칙을 계산합니다."""
+    ranges, rules = maternal_contract()
+    missing = [MATERNAL_LABELS[key] for key in MATERNAL_COLUMNS if inputs[key] is None]
+    out_of_range = [
+        {"key": key, "label": MATERNAL_LABELS[key], "value": round(inputs[key], 2), "min": ranges[key][0], "max": ranges[key][1]}
+        for key in MATERNAL_COLUMNS
+        if inputs[key] is not None and not ranges[key][0] <= inputs[key] <= ranges[key][1]
+    ]
+    # 규칙의 조건은 하나라도 만족하면 적용합니다. 값이 없는 항목은 규칙을 판단할 수 없습니다.
+    applied = [
+        {"description": rule["설명"], "min_risk_level": rule["최소위험도"]}
+        for rule in rules
+        if any(inputs[key] is not None and RULE_OPERATORS[symbol](inputs[key], threshold)
+               for key, symbol, threshold in rule["조건"])
+    ]
+    return missing, out_of_range, applied
+
+
+def cumulative_class_scores(over_low, over_high):
+    over_high = min(over_high, over_low)
+    return [1 - over_low, over_low - over_high, over_high]
+
+
+def evaluate_maternal(inputs, current):
+    missing, out_of_range, applied = maternal_notes(inputs)
+    if len(missing) == len(MATERNAL_COLUMNS):
+        return {"status": "INSUFFICIENT_DATA", "result_payload": {
+            "missing": missing, "reason": "입력된 측정값이 없어 계산할 수 없습니다."}}
+    low_boundary, high_boundary = load_model("MATERNAL")
+    row = [[nan if inputs[key] is None else float(inputs[key]) for key in MATERNAL_COLUMNS]]
+    over_low = float(low_boundary.predict(row, num_threads=1)[0])
+    over_high = float(high_boundary.predict(row, num_threads=1)[0])
+    probabilities = cumulative_class_scores(over_low, over_high)
+    if not all(isfinite(value) for value in probabilities):
+        raise ValueError("Non-finite maternal model output")
+    floor_level = max((rule["min_risk_level"] for rule in applied), default=0)
+    level = max(max(range(3), key=probabilities.__getitem__), floor_level)
+    model_score = maternal_score(probabilities)
+    score_floor = (0, 50, 100)[floor_level]
+    score = max(model_score, score_floor)
+    low_shap, high_shap = (
+        booster.predict(row, pred_contrib=True, num_threads=1)[0]
+        for booster in (low_boundary, high_boundary)
+    )
+    low_margin, high_margin = float(low_shap.sum()), float(high_shap.sum())
+    if not all(isclose(probability_from_margin(margin), probability, rel_tol=0, abs_tol=1e-7)
+               for margin, probability in ((low_margin, over_low), (high_margin, over_high))):
+        raise ValueError("Maternal SHAP margins do not reproduce the ordinal probabilities")
+    items = []
+    for index, key in enumerate(MATERNAL_COLUMNS):
+        if FEATURE_MAP.get(key, {}).get("source") != "visit" or current.get(key) is None or inputs[key] is None:
+            continue
+        without_feature = cumulative_class_scores(
+            probability_from_margin(low_margin - low_shap[index]),
+            probability_from_margin(high_margin - high_shap[index]),
+        )
+        items.append({"key": key, "value": current[key],
+                      "score_impact_points": score - max(maternal_score(without_feature), score_floor)})
+    items.sort(key=lambda item: abs(item["score_impact_points"]), reverse=True)
+    return {
+        "output_kind": "RISK_INDEX",
+        "output_definition": "산모 위험 분류 지수 (0–100점)",
+        "score_0_100": score,
+        "result_payload": {
+            "risk_level": level, "class_scores": probabilities,
+            "missing": missing, "out_of_range": out_of_range, "applied_rules": applied,
+            "model_score_0_100": model_score,
+        },
+        "explanation_payload": {"score_contributions": items},
+    }
 
 
 def preterm_score(weeks):
     settings = cpp_settings()
     logit = (settings["조산 판정 기준 주"] - weeks) / settings["거리점수 시그모이드 폭_주"]
-    odds = exp(-abs(logit))
-    return 100 / (1 + odds) if logit >= 0 else 100 * odds / (1 + odds)
+    return 100 * probability_from_margin(logit)
 
 
 def maternal_score(probabilities):
     return 50 * probabilities[1] + 100 * probabilities[2]
 
 
-def maternal_score_from_logits(logits):
-    peak = max(logits)
-    weights = [exp(float(logit - peak)) for logit in logits]
-    total = sum(weights)
-    return maternal_score([weight / total for weight in weights])
+def probability_from_margin(margin):
+    odds = exp(-abs(margin))
+    return 1 / (1 + odds) if margin >= 0 else odds / (1 + odds)
 
 
 def evaluate(kind, inputs, missing, reason=None, current=None):
     run = {"input_snapshot": inputs, "model_version": MODEL_VERSIONS[kind]}
-    if missing or reason:
+    if kind == "PRETERM" and (missing or reason):
         return run | {"status": "INSUFFICIENT_DATA", "result_payload": {"missing": missing, "reason": reason}}
     try:
-        from catboost import Pool
-
-        model = load_model(kind)
-        current = current or {}
         if kind == "MATERNAL":
-            pool = Pool([[inputs[key] for key in MATERNAL_COLUMNS]], feature_names=list(MATERNAL_COLUMNS), thread_count=1)
-            probabilities = model.predict_proba(pool, thread_count=1)[0].tolist()
-            if not all(isfinite(value) for value in probabilities):
-                raise ValueError("Non-finite maternal model output")
-            level = max(range(3), key=probabilities.__getitem__)
-            score = maternal_score(probabilities)
-            shap = model.get_feature_importance(data=pool, type="ShapValues", thread_count=1)[0]
-            logits = shap.sum(axis=1)
-            if not isclose(maternal_score_from_logits(logits), score, rel_tol=0, abs_tol=1e-7):
-                raise ValueError("Maternal SHAP logits do not reproduce the risk index")
-            items = [
-                {"key": key, "value": current[key], "score_impact_points": score - maternal_score_from_logits(logits - impact)}
-                for key, impact in zip(MATERNAL_COLUMNS, shap[:, :-1].T, strict=True)
-                if FEATURE_MAP.get(key, {}).get("source") == "visit" and current.get(key) is not None
-            ]
-            output = {
-                "output_kind": "RISK_INDEX",
-                "output_definition": "산모 위험 분류 지수 (0–100점)",
-                "score_0_100": score,
-                "result_payload": {"risk_level": level, "class_scores": probabilities},
-            }
+            output = evaluate_maternal(inputs, current or {})
+            if "status" in output:
+                return run | output
+            return run | output | {"status": "SUCCEEDED", "predicted_at": datetime.now(timezone.utc)}
         else:
+            from catboost import Pool
+
+            model = load_model(kind)
+            current = current or {}
             columns, categories = cpp_contract()
             features = [
                 "미기록" if inputs[key] is None and key in categories else nan if inputs[key] is None else inputs[key]
@@ -257,15 +339,7 @@ def predict_visit(pregnancy, birth, visited_at, current, previous_records, basel
     earlier_records = [(date, fields) for date, fields in previous_records if kst_date(date) < day]
 
     maternal = maternal_inputs(current, baseline, completed_years(birth, day))
-    maternal_labels = {"age": "산모 생년월일"}
-    missing = [maternal_labels.get(key) or FEATURE_MAP[key]["label"] for key, value in maternal.items()
-               if value is None and key != "bmi_kg_m2"]
-    if maternal["bmi_kg_m2"] is None:
-        if not baseline.get("height_cm"):
-            missing.append("산모 키")
-        if not current.get("maternal_weight_kg"):
-            missing.append("검진 당시 체중")
-    maternal_run = evaluate("MATERNAL", maternal, missing, current=current)
+    maternal_run = evaluate("MATERNAL", maternal, [], current=current)
 
     try:
         columns, _ = cpp_contract()
