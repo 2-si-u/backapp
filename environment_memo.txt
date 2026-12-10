@@ -43,3 +43,7 @@ dependencies:
         - asyncpg
         - greenlet
         - psycopg[binary]
+        - catboost==1.2.10
+
+기존 backapp 환경에 모델 추론 패키지를 추가할 때
+python -m pip install -r requirements-risk.txt

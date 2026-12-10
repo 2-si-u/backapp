@@ -10,7 +10,8 @@ from app.model.risk_analysis_model import RiskPredictionRun
 from app.service.doctor_patient_service import KST
 from app.service.doctor_record_service import DoctorRecordService
 from app.service.maternal_prenatal_record_service import record_measurements
-from app.service.risk_prediction_service import predict_visit, preterm_probability
+from app.service.risk_prediction_service import (cpp_contract, load_model, maternal_score_from_logits, predict_visit,
+                                                  preterm_score)
 
 
 REFERENCE = date(2026, 4, 1)
@@ -36,8 +37,8 @@ MEASUREMENTS = {
 class PrenatalRiskPredictionTests(unittest.IsolatedAsyncioTestCase):
     def test_loads_both_weights_and_uses_previous_measurements(self):
         earlier = [
-            (VISIT - timedelta(days=56), {"maternal_weight_kg": 55}),
-            (VISIT - timedelta(days=28), {"height_cm": 165, "maternal_weight_kg": 60}),
+            (VISIT - timedelta(days=56), {"maternal_weight_kg": 55, "hematocrit_percent": 35}),
+            (VISIT - timedelta(days=28), {"height_cm": 165, "maternal_weight_kg": 60, "hemoglobin_g_dl": 11.2}),
             (VISIT - timedelta(days=14), {"maternal_weight_kg": 61}),
         ]
         results = predict_visit(PREGNANCY, BIRTH, VISIT, MEASUREMENTS, earlier, {"height_cm": 165}, PREGNANCY_HISTORY)
@@ -45,6 +46,11 @@ class PrenatalRiskPredictionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([maternal["status"], preterm["status"]], ["SUCCEEDED", "SUCCEEDED"])
         self.assertAlmostEqual(maternal["input_snapshot"]["bmi_kg_m2"], 62.4 / 1.65**2)
         self.assertNotIn("probability", maternal)
+        self.assertCountEqual(
+            [row["key"] for row in maternal["explanation_payload"]["score_contributions"]],
+            ["temperature_c", "heart_rate_bpm", "systolic_bp_mmhg", "diastolic_bp_mmhg",
+             "hba1c_percent", "fasting_glucose_mg_dl"],
+        )
         self.assertEqual(preterm["input_snapshot"]["이전검진횟수"], 2)
         self.assertAlmostEqual(preterm["input_snapshot"]["주당변화_체중_lb"], (62.4 - 61) / 0.45359237 / 2)
         self.assertEqual(preterm["input_snapshot"]["이전출산력_원본코드_방문블록기본정보"], 1)
@@ -53,8 +59,50 @@ class PrenatalRiskPredictionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(preterm["input_snapshot"]["이전임신_횟수"])
         self.assertIsNone(preterm["input_snapshot"]["이전생존출생_횟수"])
         weeks = preterm["result_payload"]["predicted_delivery_weeks"]
-        self.assertAlmostEqual(preterm["probability"], preterm_probability(weeks))
-        json.dumps(results["PRETERM"]["input_snapshot"], allow_nan=False)
+        self.assertEqual(preterm["output_kind"], "RISK_INDEX")
+        self.assertNotIn("probability", preterm)
+        self.assertAlmostEqual(preterm["score_0_100"], preterm_score(weeks))
+        self.assertEqual(preterm_score(37), 50)
+        self.assertEqual(len(preterm["input_snapshot"]), 46)
+        self.assertEqual(preterm["input_snapshot"]["직전_헤모글로빈_원본값"], 112)
+        self.assertEqual(preterm["input_snapshot"]["헤모글로빈_검사후경과일"], 28)
+        self.assertEqual(preterm["input_snapshot"]["직전_헤마토크릿_원본값"], 350)
+        self.assertEqual(preterm["input_snapshot"]["헤마토크릿_검사후경과일"], 56)
+        self.assertCountEqual(
+            [row["key"] for row in preterm["explanation_payload"]["score_contributions"]],
+            ["maternal_weight_kg", "systolic_bp_mmhg", "diastolic_bp_mmhg"],
+        )
+        json.dumps(preterm["explanation_payload"], allow_nan=False)
+        json.dumps(preterm["input_snapshot"], allow_nan=False)
+
+    def test_score_impact_compares_the_same_prediction_with_one_shap_component_removed(self):
+        from catboost import Pool
+        from math import nan
+
+        results = predict_visit(PREGNANCY, BIRTH, VISIT,
+                               MEASUREMENTS | {"hemoglobin_g_dl": 12.3}, [], {"height_cm": 165}, PREGNANCY_HISTORY)
+        maternal = results["MATERNAL"]
+        maternal_pool = Pool([list(maternal["input_snapshot"].values())])
+        maternal_keys = list(maternal["input_snapshot"])
+        maternal_model = load_model("MATERNAL")
+        maternal_shap = maternal_model.get_feature_importance(maternal_pool, type="ShapValues", thread_count=1)[0]
+        raw = maternal_model.predict(maternal_pool, prediction_type="RawFormulaVal", thread_count=1)[0]
+        for item in maternal["explanation_payload"]["score_contributions"]:
+            component = maternal_shap[:, maternal_keys.index(item["key"])]
+            self.assertAlmostEqual(item["score_impact_points"], maternal["score_0_100"] - maternal_score_from_logits(raw - component))
+
+        preterm = results["PRETERM"]
+        columns, categories = cpp_contract()
+        row = [preterm["input_snapshot"][column] for column in columns]
+        row = [value if value is not None else "미기록" if column in categories else nan
+               for column, value in zip(columns, row, strict=True)]
+        pool = Pool([row], feature_names=columns, cat_features=categories)
+        shap = load_model("PRETERM").get_feature_importance(pool, type="ShapValues", thread_count=1)[0]
+        impacts = {item["key"]: item["score_impact_points"] for item in preterm["explanation_payload"]["score_contributions"]}
+        self.assertNotIn("hemoglobin_g_dl", impacts)
+        weeks = preterm["result_payload"]["predicted_delivery_weeks"]
+        self.assertAlmostEqual(impacts["diastolic_bp_mmhg"], preterm["score_0_100"] -
+                               preterm_score(weeks - shap[columns.index("이완기혈압_mmHg_원본코드")]))
 
     def test_missing_maternal_and_outside_training_window(self):
         results = predict_visit(PREGNANCY, BIRTH, REFERENCE + timedelta(days=90), MEASUREMENTS, [], {}, PREGNANCY_HISTORY)
