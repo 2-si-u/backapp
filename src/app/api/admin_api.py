@@ -1,10 +1,13 @@
+import csv
+import io
 import logging
 import os
 import re
+import httpx
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, update
@@ -17,6 +20,7 @@ from app.model.doctor_model import Doctor
 from app.model.doctor_verification_review_model import DoctorVerificationReview
 from app.model.clinical_record_access_model import ClinicalRecordAccess, ClinicalRecordAccessEvent
 from app.model.hospital_model import Hospital
+from app.model.license_forgery_log_model import LicenseForgeryLog
 from app.model.order_model import Order
 from app.model.comment_model import Comment
 from app.model.post_model import Post, KST
@@ -155,13 +159,123 @@ async def license_url(doctor_id: int, username: str = Depends(require_perm("doct
     return response({"url": await storage.view_url(d.doctor_verification_file_key), "expires_in": 120})
 
 
+FORGERY_URL = os.environ.get("FORGERY_SERVICE_URL", "http://127.0.0.1:8765")
+FORGERY_KEY = os.environ.get("FORGERY_API_KEY", "")
+
+
+FORGERY_MODEL_ID = os.environ.get("FORGERY_MODEL_ID", "s4_from_v4")
+
+
+async def log_forgery_ai(db, d, result):
+    """AI 분석 결과를 (의료진, 제출 회차) 단위로 저장합니다. 실패해도 분석/검토 흐름은 막지 않습니다."""
+    try:
+        thr = result.get("thresholds") or {}
+        row = (await db.execute(select(LicenseForgeryLog).where(LicenseForgeryLog.doctor_id == d.id,
+            LicenseForgeryLog.submission_version == d.doctor_submission_version))).scalar_one_or_none()
+        if row is None:
+            row = LicenseForgeryLog(doctor_id=d.id, submission_version=d.doctor_submission_version)
+            db.add(row)
+        row.ai_score, row.ai_seg_max, row.ai_level = result.get("score"), result.get("seg_max"), result.get("level")
+        row.ai_review_thr, row.ai_high_risk_thr = thr.get("review"), thr.get("high_risk")
+        row.model_id, row.ai_checked_at = FORGERY_MODEL_ID, datetime.now(timezone.utc)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        audit.exception("forgery_log ai save failed doctor_id=%s", d.id)
+
+
+async def log_forgery_human(db, d, decision, reviewer):
+    """사람의 최종 판정을 같은 행에 기록합니다(AI 분석 전이었다면 AI 칸은 비어 있는 행을 만듭니다)."""
+    try:
+        row = (await db.execute(select(LicenseForgeryLog).where(LicenseForgeryLog.doctor_id == d.id,
+            LicenseForgeryLog.submission_version == d.doctor_submission_version))).scalar_one_or_none()
+        if row is None:
+            row = LicenseForgeryLog(doctor_id=d.id, submission_version=d.doctor_submission_version)
+            db.add(row)
+        row.human_decision, row.reviewer, row.decided_at = decision, reviewer, datetime.now(timezone.utc)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        audit.exception("forgery_log human save failed doctor_id=%s", d.id)
+
+
+@router.post("/doctors/{doctor_id}/license-forgery-check")
+async def license_forgery_check(doctor_id: int, request: Request,
+                                username: str = Depends(require_perm("doctor:write")),
+                                db: AsyncSession = Depends(get_postgresql_db),
+                                storage: DoctorLicenseStorage = Depends(get_doctor_license_storage)):
+    check_admin_origin(request)
+    d = await find_doctor(db, doctor_id)
+    audit.info("license_forgery_check admin=%s doctor_id=%s", username, doctor_id)  # 이미지/이름은 기록하지 않음
+    try:
+        url = await storage.view_url(d.doctor_verification_file_key)          # 120초짜리 임시 URL
+        async with httpx.AsyncClient(timeout=30) as http:
+            img = await http.get(url)
+            img.raise_for_status()
+            r = await http.post(f"{FORGERY_URL}/verify", headers={"X-API-Key": FORGERY_KEY},
+                                files={"file": ("license", img.content)})
+            r.raise_for_status()
+        result = r.json()
+        await log_forgery_ai(db, d, result)
+        return response({"status": "DONE", "result": result})
+    except Exception:
+        audit.exception("license_forgery_check failed doctor_id=%s", doctor_id)
+        return response({"status": "FAILED", "result": None}, "이미지 위조 분석을 실행하지 못했습니다.")
+
+
 @router.post("/doctors/{doctor_id}/review")
 async def review(doctor_id: int, values: DoctorReviewDTO, request: Request,
                  username: str = Depends(require_perm("doctor:write")), db: AsyncSession = Depends(get_postgresql_db),
                  storage: DoctorLicenseStorage = Depends(get_doctor_license_storage)):
     check_admin_origin(request)
     d = await DoctorVerificationService(db, storage).review(doctor_id, values.decision, values.submission_version, values.reason, username)
+    await log_forgery_human(db, d, values.decision, username)
     return response(doctor_data(d), "면허 검토 결과 저장 완료")
+
+
+def forgery_row(r):
+    flagged = None if r.ai_score is None or r.ai_review_thr is None else r.ai_score >= r.ai_review_thr
+    agree = None
+    if flagged is not None and r.human_decision:
+        agree = flagged == (r.human_decision == "REJECTED")   # AI 의심 == 사람 반려
+    return {"id": r.id, "doctor_id": r.doctor_id, "submission_version": r.submission_version,
+        "ai_score": r.ai_score, "ai_seg_max": r.ai_seg_max, "ai_level": r.ai_level, "ai_flagged": flagged,
+        "ai_review_thr": r.ai_review_thr, "ai_high_risk_thr": r.ai_high_risk_thr, "model_id": r.model_id,
+        "ai_checked_at": iso(r.ai_checked_at), "human_decision": r.human_decision, "reviewer": r.reviewer,
+        "decided_at": iso(r.decided_at), "agree": agree}
+
+
+@router.get("/forgery-log")
+async def forgery_log(page: int = Query(default=1, ge=1), username: str = Depends(require_perm("read")),
+                      db: AsyncSession = Depends(get_postgresql_db)):
+    """AI 판정과 사람 판정 기록. summary 는 둘 다 있는 건만 비교합니다(사람 판정이 정답이 아님에 유의)."""
+    total = await db.scalar(select(func.count()).select_from(LicenseForgeryLog))
+    rows = (await db.execute(select(LicenseForgeryLog).order_by(LicenseForgeryLog.id.desc())
+        .offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE))).scalars().all()
+    both = [forgery_row(r) for r in (await db.execute(select(LicenseForgeryLog).where(
+        LicenseForgeryLog.ai_score.is_not(None), LicenseForgeryLog.human_decision.is_not(None)))).scalars().all()]
+    rej, app = [x for x in both if x["human_decision"] == "REJECTED"], [x for x in both if x["human_decision"] == "APPROVED"]
+    summary = {"compared": len(both), "human_rejected": len(rej), "human_approved": len(app),
+        "ai_flagged_among_rejected": sum(x["ai_flagged"] for x in rej),
+        "ai_flagged_among_approved": sum(x["ai_flagged"] for x in app),
+        "agree": sum(1 for x in both if x["agree"])}
+    return response({"items": [forgery_row(r) for r in rows], "total": total, "page": page, "page_size": PAGE_SIZE, "summary": summary})
+
+
+@router.get("/forgery-log/export.csv")
+async def forgery_log_export(username: str = Depends(require_perm("read")), db: AsyncSession = Depends(get_postgresql_db)):
+    audit.info("forgery_log_export admin=%s", username)
+    rows = (await db.execute(select(LicenseForgeryLog).order_by(LicenseForgeryLog.id))).scalars().all()
+    cols = ["id", "doctor_id", "submission_version", "ai_score", "ai_seg_max", "ai_level", "ai_flagged", "ai_review_thr",
+            "ai_high_risk_thr", "model_id", "ai_checked_at", "human_decision", "reviewer", "decided_at", "agree"]
+    buf = io.StringIO(newline="")
+    w = csv.writer(buf); w.writerow(cols)
+    for r in rows:
+        d = forgery_row(r); w.writerow([d[c] for c in cols])
+    out = Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                   headers={"Content-Disposition": 'attachment; filename="forgery_log.csv"'})
+    out.headers["Cache-Control"] = "no-store"
+    return out
 
 
 # ───────────────────────── 관리자 콘솔 화면 API ─────────────────────────
