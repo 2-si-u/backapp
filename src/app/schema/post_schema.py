@@ -43,6 +43,7 @@ POST_PREFIXES_BY_CATEGORY = {
 MAX_PHOTOS = 10
 MAX_VIDEOS = 3
 MAX_VIDEO_SECONDS = 60
+MAX_PLACES = 5
 
 
 class _CamelDTO(BaseModel):
@@ -97,8 +98,15 @@ class PostCreateDTO(_CamelDTO):
     is_public: bool = True
     photos: list[PostPhotoInDTO] = Field(default_factory=list, max_length=MAX_PHOTOS)
     videos: list[PostVideoInDTO] = Field(default_factory=list, max_length=MAX_VIDEOS)
-    place: PostPlaceDTO | None = None
+    places: list[PostPlaceDTO] = Field(default_factory=list, max_length=MAX_PLACES)
+    place: PostPlaceDTO | None = None  # 장소를 하나만 보내던 이전 앱·웹용
     poll: PostPollInDTO | None = None
+
+    @model_validator(mode="after")
+    def _merge_legacy_place(self):
+        if not self.places and self.place:
+            self.places = [self.place]
+        return self
 
     @field_validator("category")
     @classmethod
@@ -202,7 +210,8 @@ class PostDetailDTO(PostFeedItemDTO):
     content: str
     photos: list[str]
     videos: list[PostVideoOutDTO]
-    place: PostPlaceDTO | None = None
+    places: list[PostPlaceDTO] = Field(default_factory=list)
+    place: PostPlaceDTO | None = None  # 첫 번째 장소 (이전 앱·웹용)
     poll: PostPollOutDTO | None = None
     is_mine: bool = False  # 조회한 사람이 작성자인지
 
@@ -234,5 +243,6 @@ class PostEditDTO(_CamelDTO):
     content: str
     photos: list[PostEditPhotoDTO]
     videos: list[PostEditVideoDTO]
-    place: PostPlaceDTO | None = None
+    places: list[PostPlaceDTO] = Field(default_factory=list)
+    place: PostPlaceDTO | None = None  # 첫 번째 장소 (이전 앱·웹용)
     poll: PostEditPollDTO | None = None

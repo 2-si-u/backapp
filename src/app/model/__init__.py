@@ -21,6 +21,7 @@ from .pregnancy_closure_model import PregnancyClosure
 from .pregnancy_care_link_model import PregnancyCareLink
 from .doctor_model import Doctor
 from .doctor_verification_review_model import DoctorVerificationReview
+from .license_forgery_log_model import LicenseForgeryLog
 from .hospital_model import Hospital
 from .hospital_directory_model import HospitalDirectory
 from .reservation_model import Reservation
@@ -31,6 +32,6 @@ from .user_notification_model import UserNotification
 from .user_push_device_model import UserPushDevice
 from .appointment_reminder_model import AppointmentReminder
 from .post_extra_model import (
-    PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
+    PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPlace, PostPollSetting, PostLike, PostStat, PostPollVote, PostPollExtraChoice,
 )
 from .admin_account_model import AdminAccount
