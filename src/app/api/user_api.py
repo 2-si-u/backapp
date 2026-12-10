@@ -3,7 +3,8 @@ from app.service.user_service import get_user_service, UserService
 from app.service.s3_service import get_s3_service, S3Service
 from app.enum.user_enum import UserProvider
 from app.enum.s3_enum import S3Folder
-from app.schema.user_schema import UserCreateDTO, UserClaimDTO, UserUpdateDTO, UserResponseDTO
+from app.schema.user_schema import UserCreateDTO, UserClaimDTO, UserUpdateDTO, UserResponseDTO, MeResponseDTO
+from app.model.user_model import User
 from app.service.auth_service import AuthService, get_auth_service
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.s3_schema import ImageUploadResponseDTO
@@ -28,13 +29,15 @@ router = APIRouter()
 router.include_router(my_page_router)
 
 
-@router.get("/me", response_model=ApiResponseDTO[UserResponseDTO])
+@router.get("/me", response_model=ApiResponseDTO[MeResponseDTO])
 async def get_me(
     request: Request,
     response: Response,
     claims: UserClaimDTO = Depends(get_current_user),
     user_service: UserService = Depends(get_user_service),
     auth_service: AuthService = Depends(get_auth_service),
+    db: AsyncSession = Depends(get_postgresql_db),
+    s3: S3Service = Depends(get_s3_service),
 ):
     # ID를 프론트에서 받지 않고 검증한 access_token의 ID로만 조회합니다.
     if await auth_service.is_blacklisted_token(get_access_token(request)):
@@ -48,7 +51,9 @@ async def get_me(
     if not user.user_status:
         raise HTTPException(status_code=403, detail="이용할 수 없는 회원입니다.")
     response.headers["Cache-Control"] = "no-store"
-    return ApiResponseDTO(success=True, message="내 정보 조회 성공", data=user)
+    image_key = await db.scalar(select(User.user_profile_image_key).where(User.id == claims.id))
+    me = MeResponseDTO(**user.model_dump(), user_profile_image_url=await s3.get_view_url(image_key) if image_key else None)
+    return ApiResponseDTO(success=True, message="내 정보 조회 성공", data=me)
 
 @router.post(
     "/check-user", 

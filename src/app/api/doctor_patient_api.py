@@ -1,12 +1,13 @@
 import os
 from urllib.parse import urlsplit
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.dependency.auth_dependency import get_access_token, get_current_user
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.doctor_model import Doctor
+from app.repository.hospital_repository import HospitalRepository
 from app.schema.common_schema import ApiResponseDTO
 from app.schema.user_schema import UserClaimDTO
 from app.schema.doctor_auth_schema import DoctorSessionDTO
@@ -61,10 +62,18 @@ async def connections(doctor: DoctorSessionDTO = Depends(approved_doctor), db: A
 
 
 @doctor_router.post("/requests/{link_id}/decision")
-async def decide(link_id: int, values: CareRequestDecisionDTO, request: Request,
+async def decide(link_id: int, values: CareRequestDecisionDTO, request: Request, background: BackgroundTasks,
                  doctor: DoctorSessionDTO = Depends(approved_doctor), db: AsyncSession = Depends(get_postgresql_db)):
     check_origin(request)
-    return response(await DoctorPatientService(db).decide(doctor.id, link_id, values.decision))
+    return response(await DoctorPatientService(db).decide(doctor.id, link_id, values.decision, background))
+
+
+@mother_router.get("/care-hospitals")
+async def care_hospitals(query: str = Query(default="", max_length=100),
+                         user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
+    hospitals = await HospitalRepository(db).search_active_directory(query)
+    return response([{"id": h.id, "hospital_name": h.hospital_name, "hospital_address": h.hospital_address}
+                     for h in hospitals])
 
 
 @mother_router.get("/doctors")

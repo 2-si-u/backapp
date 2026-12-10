@@ -2,9 +2,9 @@ from datetime import datetime, timezone
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,7 @@ from app.schema.user_schema import ProfileEditDTO, ProfileImageResponseDTO, User
 from app.schema.common_schema import ApiResponseDTO
 from app.service.s3_service import S3Service, get_s3_service
 from app.service.doctor_patient_service import gestational_days, pregnancy_active
+from app.service.user_notification_service import add_user_notification, queue_notification_push
 
 router = APIRouter(prefix="/me/dashboard")
 logger = logging.getLogger(__name__)
@@ -66,7 +67,8 @@ async def dashboard(user: UserClaimDTO = Depends(active_mother), db: AsyncSessio
                        "approved": link.relationship_status, "approved_at": link.relationship_approved_at,
                        "names": names.get(link.pregnancy_id, [])} for link, person in owned],
         "linked": [{"id": link.id, "name": person.user_nickname, "approved_at": link.relationship_approved_at,
-                    "pregnancy": pregnancy_summary(p, names.get(p.id, []))} for link, p, person in linked],
+                    "is_default": link.relationship_is_default,
+                    "pregnancy":pregnancy_summary(p, names.get(p.id, []))} for link, p, person in linked],
     })
 
 
@@ -133,7 +135,8 @@ class GuardianRequest(BaseModel):
 
 
 @router.post("/guardians")
-async def request_guardian(values: GuardianRequest, request: Request, user: UserClaimDTO = Depends(active_mother),
+async def request_guardian(values: GuardianRequest, request: Request, background: BackgroundTasks,
+                           user: UserClaimDTO = Depends(active_mother),
                            db: AsyncSession = Depends(get_postgresql_db)):
     check_mother_origin(request)
     owners = (await db.scalars(select(User.id).where(User.user_code == values.code,
@@ -155,7 +158,12 @@ async def request_guardian(values: GuardianRequest, request: Request, user: User
         raise HTTPException(409, "이미 연결됐거나 승인 대기 중이에요.")
     db.add(Relationship(pregnancy_id=pregnancy_id, user_id=user.id,
                         relationship_status=False, relationship_access_scope="SUMMARY"))
+    notice = add_user_notification(
+        db, owners[0], "GUARDIAN_REQUESTED", "보호자 연결 요청이 왔어요",
+        "마이페이지에서 받은 요청을 확인해 주세요.", "/my#guardian-requests",
+    )
     await db.commit()
+    queue_notification_push(background, notice)
     return response(None)
 
 
@@ -164,7 +172,7 @@ class GuardianDecision(BaseModel):
 
 
 @router.patch("/guardians/{link_id}")
-async def decide_guardian(link_id: int, values: GuardianDecision, request: Request,
+async def decide_guardian(link_id: int, values: GuardianDecision, request: Request, background: BackgroundTasks,
                           user: UserClaimDTO = Depends(active_mother), db: AsyncSession = Depends(get_postgresql_db)):
     check_mother_origin(request)
     link = await db.scalar(select(Relationship).join(Pregnancy, Relationship.pregnancy_id == Pregnancy.id)
@@ -175,11 +183,43 @@ async def decide_guardian(link_id: int, values: GuardianDecision, request: Reque
     if link.relationship_status != (values.action == "remove"):
         raise HTTPException(409, "이미 처리된 요청이에요.")
     now = datetime.now(timezone.utc)
+    notice = None
     if values.action == "accept":
         link.relationship_status = True
         link.relationship_approved_at = now
+        notice = add_user_notification(
+            db, link.user_id, "GUARDIAN_APPROVED", "보호자 연결이 승인됐어요",
+            "연결된 산모를 확인할 수 있어요.", "/my#linked-mothers",
+        )
     else:
         link.relationship_status = False
         link.relationship_revoked_at = now
+        link.relationship_is_default = False
+    await db.commit()
+    if notice is not None:
+        queue_notification_push(background, notice)
+    return response(None)
+
+
+@router.put("/linked/{link_id}/default")
+async def set_default_linked(link_id: int, request: Request, user: UserClaimDTO = Depends(active_mother),
+                             db: AsyncSession = Depends(get_postgresql_db)):
+    check_mother_origin(request)
+    # 동시에 두 산모를 고르는 요청은 같은 회원 행을 잠가 차례로 처리합니다.
+    await db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    # 내가 보호자이고 승인된 연결만 고를 수 있습니다.
+    link = await db.scalar(select(Relationship).join(Pregnancy, Relationship.pregnancy_id == Pregnancy.id)
+        .join(User, Pregnancy.user_id == User.id)
+        .where(Relationship.id == link_id, Relationship.user_id == user.id,
+               Relationship.relationship_status.is_(True), Relationship.relationship_revoked_at.is_(None),
+               User.user_status.is_(True), User.user_deleted_at.is_(None))
+        .with_for_update(of=Relationship))
+    if link is None:
+        raise HTTPException(404, "연결된 산모를 찾을 수 없어요.")
+    # 고유 인덱스에 걸리지 않도록 기존 기본값을 먼저 해제합니다.
+    await db.execute(update(Relationship).where(
+        Relationship.user_id == user.id, Relationship.relationship_is_default.is_(True),
+    ).values(relationship_is_default=False))
+    link.relationship_is_default = True
     await db.commit()
     return response(None)

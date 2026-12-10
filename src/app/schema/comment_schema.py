@@ -40,6 +40,7 @@ class CommentCreateDTO(_CamelDTO):
 class CommentItemDTO(_CamelDTO):
     id: int
     author_name: str
+    author_image_url: str | None = None  # 프로필 사진이 없으면 None
     content: str
     is_secret: bool
     is_mine: bool  # 조회한 회원이 쓴 댓글 (삭제 가능)

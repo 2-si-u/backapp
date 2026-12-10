@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from sqlalchemy.exc import IntegrityError
 from app.model.reservation_model import Reservation
 from app.model.user_notification_model import UserNotification
@@ -33,17 +33,50 @@ class DoctorRecordTests(unittest.IsolatedAsyncioTestCase):
             flush=AsyncMock(), commit=AsyncMock(side_effect=IntegrityError("commit", {}, Exception())),
             rollback=AsyncMock())
         service = DoctorRecordService(db)
+        background = Mock()
         service.require_care = AsyncMock(return_value=SimpleNamespace(id=2, user_id=7))
         values = DoctorRecordCreateDTO(**payload(next_appointment={
             "scheduled_at": datetime.now(timezone.utc)+timedelta(days=1), "title": "다음 검진",
         }))
         with patch("app.service.doctor_record_service.record_snapshot", return_value={}):
             with self.assertRaises(HTTPException) as raised:
-                await service.create(1, 2, values)
+                await service.create(1, 2, values, background)
         self.assertEqual(raised.exception.status_code, 409)
         self.assertTrue(any(isinstance(row, Reservation) for row in added))
-        self.assertTrue(any(isinstance(row, UserNotification) for row in added))
+        self.assertEqual({row.notification_type for row in added if isinstance(row, UserNotification)},
+                         {"PRENATAL_RECORD_CREATED", "APPOINTMENT_CREATED"})
         db.rollback.assert_awaited_once()
+        background.add_task.assert_not_called()
+
+    async def test_record_notification_links_to_saved_record_and_is_not_duplicated(self):
+        added = []
+        background = Mock()
+
+        async def flush():
+            added[0].id = 30
+
+        async def commit():
+            background.add_task.assert_not_called()
+            for row in added:
+                if isinstance(row, UserNotification):
+                    row.id = 60
+
+        db = SimpleNamespace(add=added.append, scalar=AsyncMock(return_value=None),
+            scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: ["NOT_CONFIGURED", "NOT_CONFIGURED"])),
+            flush=AsyncMock(side_effect=flush), commit=AsyncMock(side_effect=commit))
+        service = DoctorRecordService(db)
+        service.require_care = AsyncMock(return_value=SimpleNamespace(id=2, user_id=7))
+        values = DoctorRecordCreateDTO(**payload())
+        with patch("app.service.doctor_record_service.record_snapshot", return_value={}):
+            first = await service.create(1, 2, values, background)
+            db.scalar.return_value = added[0]
+            retry = await service.create(1, 2, values, background)
+        self.assertEqual(first, retry)
+        notice, = (row for row in added if isinstance(row, UserNotification))
+        self.assertEqual((notice.user_id, notice.notification_type, notice.link),
+                         (7, "PRENATAL_RECORD_CREATED", "/pregnancies/2/records/30"))
+        background.add_task.assert_called_once()
+        self.assertEqual(background.add_task.call_args.args[1:3], (7, 60))
 
     async def test_recent_records_are_personal_managed_and_ordered(self):
         row = SimpleNamespace(id=9, pregnancy_id=2, pren_record_title="검진",
