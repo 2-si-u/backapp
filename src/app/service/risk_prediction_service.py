@@ -146,7 +146,11 @@ def load_model(kind):
     if kind == "MATERNAL":
         import lightgbm
 
-        boosters = tuple(lightgbm.Booster(model_file=str(WEIGHTS / name)) for name in MATERNAL_WEIGHT_FILES)
+        # 모델 파일은 줄바꿈이 바뀌면(Windows CRLF) 읽을 수 없으므로 LF로 맞춰 읽습니다.
+        boosters = tuple(
+            lightgbm.Booster(model_str=(WEIGHTS / name).read_bytes().replace(b"\r\n", b"\n").decode("utf-8"))
+            for name in MATERNAL_WEIGHT_FILES
+        )
         if any(tuple(booster.feature_name()) != MATERNAL_COLUMNS for booster in boosters):
             raise ValueError("Unexpected maternal model contract")
         return boosters
