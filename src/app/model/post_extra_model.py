@@ -50,6 +50,18 @@ class PostPlaceCoord(Base):
     longitude: Mapped[float] = mapped_column(Double, nullable=False)  # 경도
 
 
+class PostPlace(Base):
+    __tablename__ = "post_places"  # 게시글 장소 (여러 개). 예전 글의 장소는 post_extras 와 post_place_coords 에 남아 있다.
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    post_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True)
+    place_name: Mapped[str] = mapped_column(String(200), nullable=False)  # 장소 이름
+    place_address: Mapped[str] = mapped_column(String(300), nullable=False, default="")  # 장소 주소
+    latitude: Mapped[float | None] = mapped_column(Double)  # 위도
+    longitude: Mapped[float | None] = mapped_column(Double)  # 경도
+    place_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 본문의 [[place:N]] 순번
+
+
 class PostPollSetting(Base):
     __tablename__ = "post_poll_settings"  # 투표 설정. 행이 없으면 단일 선택
 
