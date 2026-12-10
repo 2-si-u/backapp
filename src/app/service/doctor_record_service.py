@@ -200,7 +200,7 @@ class DoctorRecordService:
             previous = previous_runs.get(kind) if previous_runs is not None else None
             if previous and previous.status != "FAILED" and all(
                 getattr(previous, key) == result.get(key)
-                for key in ("model_version", "status", "input_snapshot", "result_payload")
+                for key in ("model_version", "status", "input_snapshot", "result_payload", "explanation_payload")
             ):
                 continue
             self.db.add(RiskPredictionRun(prenatal_record_id=record.id, record_version=record.record_version,
