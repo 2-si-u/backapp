@@ -10,6 +10,7 @@ from app.infrastructure.pregnancy_baseline_upgrade import upgrade_pregnancy_base
 from app.infrastructure.redis import start_redis_client
 from app.infrastructure.s3 import start_s3_client
 import app.model
+from app.api.support import router as support_router  # 지원 정책 API (테이블 등록 포함)
 from app.api import admin_api, doctor_auth_api, ai_api, auth_api, map_api, prenatal_record_api, user_api, doctor_api, babyshop_api, community_api, pregnancy_api, s3_api
 from app.api.shop import router as shop_router
 from app.api.main_api import router as main_router
@@ -22,6 +23,7 @@ from app.api.pregnancy_closure_api import doctor_router as closure_doctor_router
 from app.api.doctor_sharing_api import doctor_router as sharing_doctor_router, user_router as sharing_user_router
 from app.api.clinical_record_access_api import doctor_router as access_doctor_router, user_router as access_user_router
 from app.service.appointment_reminder_service import run_appointment_reminders
+from app.service.support.support_scheduler_service import run_support_scheduler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -52,7 +54,7 @@ async def lifespan(app: FastAPI):
         async with start_s3_client(app):
             print("S3 연결 성공!")
 
-            async with run_appointment_reminders():
+            async with run_appointment_reminders(), run_support_scheduler():  # 지원 정책 자동 수집
                 yield
 
 app = FastAPI(
@@ -102,6 +104,7 @@ app.include_router(s3_api.router, prefix="/s3", tags=["s3"])
 # 일반 회원 OAuth와 별도로 의료진 전용 로그인·콜백을 제공합니다.
 app.include_router(doctor_auth_api.router, prefix="/doctors/auth", tags=["doctor-auth"])
 app.include_router(admin_api.router, prefix="/admin", tags=["admin"])
+app.include_router(support_router)
 app.include_router(doctor_router, prefix="/doctors/auth/workspace", tags=["doctor-patients"])
 app.include_router(mother_router, prefix="/pregnancies", tags=["care-requests"])
 app.include_router(doctor_record_router, prefix="/doctors/auth/workspace", tags=["doctor-records"])
