@@ -20,6 +20,7 @@ from app.service.appointment_notification_service import add_appointment_notific
 from app.service.doctor_patient_service import pregnancy_active, KST
 from app.service.risk_prediction_service import baseline_values, predict_visit
 from app.service.user_notification_service import add_user_notification, queue_notification_push
+from app.util.delivery_date_util import predicted_delivery_date
 
 
 def review_data(note, kind, record_version=1):
@@ -27,7 +28,13 @@ def review_data(note, kind, record_version=1):
         "version": note.version if note else 0, "updated_at": note.updated_at.isoformat() if note else None}
 
 
-def prediction_data(run, kind):
+def prediction_data(run, kind, visited_at=None):
+    delivery_date = None
+    if visited_at is not None and kind == "PRETERM" and run and run.status == "SUCCEEDED":
+        delivery_date = predicted_delivery_date(
+            visited_at, run.input_snapshot.get("검진일수_LMP기준"),
+            (run.result_payload or {}).get("predicted_delivery_weeks"),
+        )
     return {"id": run.id if run else None, "record_version": run.record_version if run else None, "risk_kind": kind, "status": run.status if run else "NOT_CONFIGURED",
         "feature_schema_version": run.feature_schema_version if run else None,
         "created_at": run.created_at.isoformat() if run else None,
@@ -35,6 +42,7 @@ def prediction_data(run, kind):
         "output_definition": run.output_definition if run else None, "probability": run.probability if run else None,
         "score_0_100": run.score_0_100 if run else None, "predicted_at": run.predicted_at.isoformat() if run and run.predicted_at else None,
         "result": run.result_payload if run else None,
+        "predicted_delivery_date": delivery_date,
         "explanation": run.explanation_payload if run else None}
 
 
@@ -245,7 +253,7 @@ class DoctorRecordService:
             "test_results": r.pren_record_test_results or "", "feature_values": r.feature_values,
             **({"private_memo": r.pren_record_private_memo or ""} if doctor_id == r.doctor_id else {}),
             "feature_schema_version": r.feature_schema_version,
-            "predictions": [prediction_data(runs.get((r.id, r.record_version, kind)), kind) for kind in KINDS],
+            "predictions": [prediction_data(runs.get((r.id, r.record_version, kind)), kind, r.pren_record_visited_at) for kind in KINDS],
             "reviews": [review_data(notes.get((r.id, r.record_version, kind)), kind, r.record_version) for kind in KINDS]} for r in records]
 
     async def owned_record(self, doctor_id, pregnancy_id, record_id, write=False, read_lock=False):
