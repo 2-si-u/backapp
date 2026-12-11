@@ -3,7 +3,7 @@ from datetime import date, datetime
 from pydantic import BaseModel
 
 
-# 메인 페이지 "우리의 40주 여정": 로그인한 산모의 현재 주수와 출산 예정일
+# 메인 페이지 "우리의 40주 여정": 산모 본인(보호자는 연결된 산모)의 현재 주수와 출산 예정일
 class MainJourneyDTO(BaseModel):
     pregnancy_id: int
     gestational_weeks: int  # 현재 임신 주수
@@ -37,6 +37,7 @@ class MainPopularPostDTO(BaseModel):
 # 메인 페이지 전체 응답
 class MainPageDTO(BaseModel):
     is_logged_in: bool
+    is_guardian: bool = False  # 본인 임신이 없는 보호자. journey 가 있으면 연결된 산모의 정보입니다.
     journey: MainJourneyDTO | None = None  # 비로그인 또는 진행 중인 임신이 없으면 None
     month_schedule: MainMonthScheduleDTO | None = None  # journey 와 같은 조건
     popular_posts: list[MainPopularPostDTO] = []

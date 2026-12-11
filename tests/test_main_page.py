@@ -31,6 +31,8 @@ def schedule(schedule_id, day):
 class MainServiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.repo = SimpleNamespace(find_current_pregnancy=AsyncMock(return_value=pregnancy()),
+            find_linked_pregnancy=AsyncMock(return_value=None),
+            has_guardian_link=AsyncMock(return_value=False),
             count_schedules=AsyncMock(return_value=4),
             find_schedules=AsyncMock(return_value=[schedule(2, 20), schedule(1, 1)]))
         post = SimpleNamespace(id=5, category="health", title="제목", author_name="닉네임", thumbnail_url=None)
@@ -53,6 +55,31 @@ class MainServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(data.is_logged_in)
         self.assertIsNone(data.journey)
         self.repo.count_schedules.assert_not_awaited()
+
+    # 보호자는 연결된 산모의 임신을 산모와 같은 계산 결과로 받는다.
+    async def test_guardian_sees_linked_mother(self):
+        mother = await self.service.get_main_page(1, now=NOW)
+        linked = pregnancy()
+        linked.pregnancy_status = "PREBIRTH"
+        self.repo.find_current_pregnancy.return_value = None
+        self.repo.find_linked_pregnancy.return_value = linked
+        data = await self.service.get_main_page(7, now=NOW)
+        self.assertTrue(data.is_guardian)
+        self.assertEqual(data.journey, mother.journey)
+
+    # 승인 대기 중이거나 산모의 임신이 종료된 보호자는 임신정보 없이 보호자로 표시한다.
+    async def test_guardian_without_readable_pregnancy(self):
+        self.repo.find_current_pregnancy.return_value = None
+        self.repo.has_guardian_link.return_value = True
+        data = await self.service.get_main_page(7, now=NOW)
+        self.assertTrue(data.is_guardian)
+        self.assertIsNone(data.journey)
+        ended = pregnancy()
+        ended.pregnancy_status = "POSTBIRTH"
+        self.repo.find_linked_pregnancy.return_value = ended
+        data = await self.service.get_main_page(7, now=NOW)
+        self.assertTrue(data.is_guardian)
+        self.assertIsNone(data.journey)
 
     # 주수·예정일 계산, 이번 달 경계, 일정의 날짜순 정렬
     async def test_member_with_pregnancy(self):
