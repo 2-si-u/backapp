@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.doctor_patient_api import active_mother
@@ -29,9 +29,10 @@ async def list_records(
     await require_readable_pregnancy(db, pregnancy_id, user.id)
     query = record_query(pregnancy_id).order_by(PrenatalRecord.pren_record_visited_at.desc(), PrenatalRecord.id.desc())
     rows = (await db.execute(query.offset((page - 1) * size).limit(size + 1))).all()
+    total = await db.scalar(select(func.count(PrenatalRecord.id)).where(PrenatalRecord.pregnancy_id == pregnancy_id)) or 0
     response.headers["Cache-Control"] = "no-store"
     return ApiResponseDTO(success=True, message="진료기록을 조회했어요.", data=PrenatalRecordPage(
-        items=[record_summary(record, doctor) for record, doctor in rows[:size]], has_more=len(rows) > size,
+        items=[record_summary(record, doctor) for record, doctor in rows[:size]], has_more=len(rows) > size, total=total,
     ))
 
 

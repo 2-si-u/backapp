@@ -27,6 +27,8 @@ class PregnancyHomeResponse(BaseModel):
     gestational_weeks: int
     gestational_days: int
     due_date: date
+    ended_on: date | None = None  # 종료된 임신의 종료일
+    last_schedule_date: date | None = None  # 종료된 임신에서 마지막 일정이 있던 날짜 (캘린더 첫 화면용)
     fetuses: list[FetusVO]
     end_requests: list[PregnancyEndRequestVO] = []  # 검토중인 임신 종료 신청
     counts: PregnancyHomeCounts

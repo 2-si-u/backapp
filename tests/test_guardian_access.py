@@ -113,7 +113,7 @@ class GuardianServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_guardian_home_hides_end_requests(self):
         repo = guardian_repo(find_fetuses=AsyncMock(return_value=[]), find_considering_end_requests=AsyncMock(),
             counts=AsyncMock(return_value=dict(symptom_records=0, prenatal_records=0, month_schedules=0)),
-            upcoming=AsyncMock(return_value=[]))
+            upcoming=AsyncMock(return_value=[]), last_schedule_at=AsyncMock(return_value=None))
         data = await PregnancyHomeService(repo).get_home(GUARDIAN, 11)
         self.assertEqual(data.end_requests, [])
         repo.find_considering_end_requests.assert_not_awaited()

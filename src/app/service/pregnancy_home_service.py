@@ -42,10 +42,14 @@ class PregnancyHomeService:
         end_requests = await self.repo.find_considering_end_requests(pregnancy_id) if pregnancy.user_id == user_id else []
         counts = await self.repo.counts(pregnancy_id, start, end)
         upcoming = await self.repo.upcoming(pregnancy_id, now) if pregnancy.pregnancy_status == "PREBIRTH" else []
+        ended = pregnancy.pregnancy_status != "PREBIRTH"
+        last_schedule = await self.repo.last_schedule_at(pregnancy_id) if ended else None
         return PregnancyHomeResponse(
             pregnancy_id=pregnancy.id, pregnancy_status=pregnancy.pregnancy_status,
             as_of_date=as_of, gestational_weeks=elapsed_days // 7, gestational_days=elapsed_days % 7,
             due_date=korean_date(pregnancy.pregnancy_due_date) if pregnancy.pregnancy_due_date else reference + timedelta(days=280),
+            ended_on=korean_date(pregnancy.pregnancy_ended_on) if ended and pregnancy.pregnancy_ended_on else None,
+            last_schedule_date=korean_date(last_schedule) if last_schedule else None,
             fetuses=[FetusVO.model_validate(f, from_attributes=True) for f in fetuses],
             end_requests=[PregnancyEndRequestVO.model_validate(r, from_attributes=True) for r in end_requests],
             counts=counts,
