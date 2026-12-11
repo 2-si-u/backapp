@@ -14,7 +14,7 @@ from app.schema.shop.order_schema import (
 )
 from app.util.shop.order_number_util import generate_order_number
 from app.util.shop.order_util import to_order_dto
-from app.util.shop.price_util import calc_coupon_discount, calc_shipping_fee
+from app.util.shop.price_util import calc_coupon_discount, calc_shipping_fee, is_full_free_coupon
 
 
 class OrderService:
@@ -33,8 +33,8 @@ class OrderService:
             raise HTTPException(status_code=404, detail="배송지를 찾을 수 없습니다.")
         return address
 
-    # 쿠폰을 쓸 수 있으면 할인액을 돌려준다. 이미 썼거나 만료됐거나 최소 금액보다 적으면 거절
-    async def _get_coupon_discount(self, user_id: int, user_coupon_id: int, product_total: int) -> int:
+    # 쿠폰을 쓸 수 있으면 (할인액, 배송비도 무료인지)를 돌려준다. 이미 썼거나 만료됐거나 최소 금액보다 적으면 거절
+    async def _get_coupon_discount(self, user_id: int, user_coupon_id: int, product_total: int) -> tuple[int, bool]:
         found = await self.repo.find_user_coupon(user_id, user_coupon_id)
         if found is None:
             raise HTTPException(status_code=404, detail="쿠폰을 찾을 수 없습니다.")
@@ -42,7 +42,8 @@ class OrderService:
         expired = coupon.coupon_expires_at is not None and coupon.coupon_expires_at < datetime.now(KST)
         if user_coupon.user_coupon_used_at is not None or expired or product_total < coupon.coupon_min_price:
             raise HTTPException(status_code=400, detail="사용할 수 없는 쿠폰입니다.")
-        return calc_coupon_discount(coupon.coupon_type, coupon.coupon_value, product_total)
+        discount = calc_coupon_discount(coupon.coupon_type, coupon.coupon_value, product_total)
+        return discount, is_full_free_coupon(coupon.coupon_type, coupon.coupon_value)
 
     # 1. 주문 생성 (결제 대기 상태). 금액은 서버가 상품 가격으로 계산한다.
     async def create(self, user_id: int, dto: OrderCreateDTO) -> OrderDTO:
@@ -52,10 +53,10 @@ class OrderService:
             raise HTTPException(status_code=404, detail="판매하지 않는 상품이 포함되어 있습니다.")
 
         product_total = sum(products[item.product_id].product_price * item.quantity for item in dto.items)
-        coupon_discount = 0
+        coupon_discount, free_shipping = 0, False
         if dto.user_coupon_id is not None:
-            coupon_discount = await self._get_coupon_discount(user_id, dto.user_coupon_id, product_total)
-        shipping_fee = calc_shipping_fee(product_total)
+            coupon_discount, free_shipping = await self._get_coupon_discount(user_id, dto.user_coupon_id, product_total)
+        shipping_fee = 0 if free_shipping else calc_shipping_fee(product_total)
 
         order = ShopOrder(
             order_number=generate_order_number(),

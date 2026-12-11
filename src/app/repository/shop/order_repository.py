@@ -5,7 +5,7 @@ from sqlalchemy import delete, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config.shop.shop_config import KST
+from app.config.shop.shop_config import KST, TEST_COUPON_NAME
 from app.enum.babyshop_enum import PaymentStatusEnum
 from app.infrastructure.postgresql import get_postgresql_db
 from app.model.product_model import Product
@@ -73,8 +73,12 @@ class OrderRepository:
     # 아래 두 함수는 커밋하지 않는다. 주문 변경과 함께 commit() 으로 한 번에 저장한다.
     # 쿠폰 사용 처리(used=True) 또는 주문 취소로 인한 되돌리기(used=False)
     async def set_coupon_used(self, user_coupon_id: int, used: bool):
+        # 확인용 쿠폰은 사용 처리하지 않아 계속 다시 쓸 수 있다.
+        test_coupon_ids = select(Coupon.id).where(Coupon.coupon_name == TEST_COUPON_NAME)
         await self.db.execute(
-            update(UserCoupon).where(UserCoupon.id == user_coupon_id).values(user_coupon_used_at=datetime.now(KST) if used else None)
+            update(UserCoupon)
+            .where(UserCoupon.id == user_coupon_id, UserCoupon.coupon_id.not_in(test_coupon_ids))
+            .values(user_coupon_used_at=datetime.now(KST) if used else None)
         )
 
     async def delete_ordered_cart_items(self, user_id: int, items: list[ShopOrderItem]):
