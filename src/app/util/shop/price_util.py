@@ -23,3 +23,8 @@ def calc_point(price: int) -> int:
 def calc_coupon_discount(coupon_type: str, value: int, product_total: int) -> int:
     discount = value if coupon_type == CouponTypeEnum.FIXED else product_total * value // 100
     return min(discount, product_total)
+
+
+# 100% 쿠폰은 배송비까지 무료 (전액 무료)
+def is_full_free_coupon(coupon_type: str, value: int) -> bool:
+    return coupon_type == CouponTypeEnum.PERCENT and value == 100

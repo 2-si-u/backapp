@@ -9,3 +9,7 @@ POINT_RATE = 0.01            # 적립률 (1%)
 CART_QUANTITY_LIMIT = 99     # 한 상품의 최대 수량
 RETURN_PERIOD_DAYS = 7       # 배송 완료 후 교환·반품을 신청할 수 있는 기간
 PHOTO_LIMIT = 5              # 리뷰·문의 사진 최대 장수
+
+# 확인용 전액 무료 쿠폰 (모든 회원에게 지급되고, 써도 없어지지 않습니다). 배포 전에는 False 로 바꾸세요.
+TEST_COUPON_ENABLED = True
+TEST_COUPON_NAME = "확인용 전액 무료 쿠폰"

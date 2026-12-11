@@ -1,5 +1,6 @@
 from fastapi import Depends
 
+from app.config.shop.shop_config import TEST_COUPON_ENABLED
 from app.repository.shop.coupon_repository import CouponRepository, get_coupon_repository
 from app.schema.shop.coupon_schema import CouponDTO
 
@@ -9,6 +10,8 @@ class CouponService:
         self.repo = repo
 
     async def get_coupons(self, user_id: int) -> list[CouponDTO]:
+        if TEST_COUPON_ENABLED:
+            await self.repo.ensure_test_coupon(user_id)
         rows = await self.repo.find_user_coupons(user_id)
         return [
             CouponDTO(
