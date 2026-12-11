@@ -48,7 +48,7 @@ class DoctorPatientService:
                 .where(Link.pregnancy_id.in_(ids)).order_by(Link.preg_care_link_requested_at.desc(), Link.id.desc()))).all()
             for link, doctor in rows:
                 requests.append({"id": link.id, "pregnancy_id": link.pregnancy_id, "doctor_id": doctor.id,
-                    "doctor_name": doctor.doctor_name, "doctor_hospital": doctor.doctor_hospital,
+                    "doctor_name": doctor.doctor_name, "doctor_hospital": doctor.doctor_hospital, "hospital_id": doctor.hospital_id,
                     "status": link.preg_care_link_request_status,
                     "doctor_available": bool(doctor.doctor_status and doctor.doctor_deleted_at is None
                                              and doctor.doctor_review_status == "APPROVED"),

@@ -63,6 +63,10 @@ class PregnancyHomeRepository:
         ))
         return dict(result.mappings().one())
 
+    async def last_schedule_at(self, pregnancy_id: int):
+        schedules = schedule_query(pregnancy_id)
+        return await self.db.scalar(select(func.max(schedules.c.scheduled_at)))
+
     async def upcoming(self, pregnancy_id: int, now: datetime):
         schedules = schedule_query(pregnancy_id)
         result = await self.db.execute(select(schedules).where(schedules.c.scheduled_at >= now)

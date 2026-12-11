@@ -14,6 +14,7 @@ class PrenatalRecordSummary(BaseModel):
 class PrenatalRecordPage(BaseModel):
     items: list[PrenatalRecordSummary]
     has_more: bool
+    total: int = 0  # 전체 진료기록 수 (번호 페이지네이션용)
 
 
 class PrenatalMeasurement(BaseModel):
