@@ -28,12 +28,22 @@ class MainService:
         if user_id is None:
             return MainPageDTO(is_logged_in=False, popular_posts=popular_posts)
 
+        # 본인의 진행 중인 임신이 먼저입니다. 없으면 보호자로 연결된 산모의 임신을 같은 계산식으로 보여 줍니다.
         pregnancy = await self.repo.find_current_pregnancy(user_id)
+        is_guardian = False
         if pregnancy is None:
-            return MainPageDTO(is_logged_in=True, popular_posts=popular_posts)
+            linked = await self.repo.find_linked_pregnancy(user_id)
+            if linked is not None and linked.pregnancy_status == "PREBIRTH":
+                pregnancy, is_guardian = linked, True
+            else:
+                # 승인 대기 중이거나 산모의 임신이 종료된 보호자에게는 임신정보 등록을 요구하지 않습니다.
+                is_guardian = linked is not None or await self.repo.has_guardian_link(user_id)
+        if pregnancy is None:
+            return MainPageDTO(is_logged_in=True, is_guardian=is_guardian, popular_posts=popular_posts)
 
         return MainPageDTO(
             is_logged_in=True,
+            is_guardian=is_guardian,
             journey=self._to_journey(pregnancy, now),
             month_schedule=await self._get_month_schedule(pregnancy.id, now),
             popular_posts=popular_posts,
