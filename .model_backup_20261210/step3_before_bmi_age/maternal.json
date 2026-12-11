@@ -1,0 +1,202 @@
+{
+  "모델": "LightGBM 순서형 이진 모델 2개, 결측 허용, 혈압·혈당 단조증가 제약 (lightgbm 4.7.0), 체온 정상구간(36.1~37.2°C) 학습 보정",
+  "모델파일": {
+    "P(y>=1)": "maternal_ge1.txt",
+    "P(y>=2)": "maternal_ge2.txt"
+  },
+  "입력컬럼": [
+    "age",
+    "temperature_c",
+    "heart_rate_bpm",
+    "systolic_bp_mmhg",
+    "diastolic_bp_mmhg",
+    "bmi_kg_m2",
+    "hba1c_percent",
+    "fasting_glucose_mg_dl"
+  ],
+  "입력단위": {
+    "age": "세",
+    "temperature_c": "°C",
+    "heart_rate_bpm": "회/분",
+    "systolic_bp_mmhg": "mmHg",
+    "diastolic_bp_mmhg": "mmHg",
+    "bmi_kg_m2": "kg/m²",
+    "hba1c_percent": "%",
+    "fasting_glucose_mg_dl": "mg/dL"
+  },
+  "라벨": [
+    "low risk",
+    "mid risk",
+    "high risk"
+  ],
+  "확률계산": "p1 = P(y>=1), p2 = min(P(y>=2), p1) -> [1-p1, p1-p2, p2]",
+  "점수계산": "모델점수 = 50*P(mid) + 100*P(high); 최종점수 = max(모델점수, [0,50,100][규칙 최소위험도])",
+  "점수가중치": [
+    0,
+    50,
+    100
+  ],
+  "단조증가": [
+    "systolic_bp_mmhg",
+    "diastolic_bp_mmhg",
+    "hba1c_percent",
+    "fasting_glucose_mg_dl"
+  ],
+  "학습범위": {
+    "age": [
+      15.0,
+      48.0
+    ],
+    "temperature_c": [
+      33.888888888888886,
+      40.0
+    ],
+    "heart_rate_bpm": [
+      45.0,
+      150.0
+    ],
+    "systolic_bp_mmhg": [
+      90.0,
+      169.0
+    ],
+    "diastolic_bp_mmhg": [
+      60.0,
+      142.0
+    ],
+    "bmi_kg_m2": [
+      15.5,
+      27.9
+    ],
+    "hba1c_percent": [
+      4.895,
+      6.725
+    ],
+    "fasting_glucose_mg_dl": [
+      64.85759999999999,
+      160.3424
+    ]
+  },
+  "임상규칙": [
+    {
+      "설명": "중증 고혈압 (수축기 ≥160 또는 이완기 ≥110 mmHg)",
+      "최소위험도": 2,
+      "조건": [
+        [
+          "systolic_bp_mmhg",
+          ">=",
+          160
+        ],
+        [
+          "diastolic_bp_mmhg",
+          ">=",
+          110
+        ]
+      ]
+    },
+    {
+      "설명": "HbA1c ≥6.5% (임신 전 당뇨 의심)",
+      "최소위험도": 2,
+      "조건": [
+        [
+          "hba1c_percent",
+          ">=",
+          6.5
+        ]
+      ]
+    },
+    {
+      "설명": "공복 혈당 ≥126 mg/dL (현성 당뇨)",
+      "최소위험도": 2,
+      "조건": [
+        [
+          "fasting_glucose_mg_dl",
+          ">=",
+          126
+        ]
+      ]
+    },
+    {
+      "설명": "발열/저체온 (체온 ≥38.0°C 또는 ≤35.0°C)",
+      "최소위험도": 1,
+      "조건": [
+        [
+          "temperature_c",
+          ">=",
+          38.0
+        ],
+        [
+          "temperature_c",
+          "<=",
+          35.0
+        ]
+      ]
+    },
+    {
+      "설명": "비만 (BMI ≥30)",
+      "최소위험도": 1,
+      "조건": [
+        [
+          "bmi_kg_m2",
+          ">=",
+          30
+        ]
+      ]
+    },
+    {
+      "설명": "임신 중 고혈압 범위 (수축기 ≥140 또는 이완기 ≥90 mmHg)",
+      "최소위험도": 1,
+      "조건": [
+        [
+          "systolic_bp_mmhg",
+          ">=",
+          140
+        ],
+        [
+          "diastolic_bp_mmhg",
+          ">=",
+          90
+        ]
+      ]
+    }
+  ],
+  "임상규칙_주의": "기준값은 임시값이며 의료진 확인 후 조정 필요",
+  "검증성능": {
+    "complete": {
+      "acc": 0.9683060109289617,
+      "macro_f1": 0.9683176959898421,
+      "high_recall": 0.948051948051948
+    },
+    "random_1_missing": {
+      "acc": 0.9344262295081968,
+      "macro_f1": 0.9342908934677566,
+      "high_recall": 0.8766233766233766
+    },
+    "random_2_missing": {
+      "acc": 0.9027322404371585,
+      "macro_f1": 0.9025921320392919,
+      "high_recall": 0.8441558441558441
+    },
+    "random_3_missing": {
+      "acc": 0.853551912568306,
+      "macro_f1": 0.8524082425714323,
+      "high_recall": 0.7727272727272727
+    },
+    "random_4_missing": {
+      "acc": 0.7879781420765027,
+      "macro_f1": 0.7834862432538015,
+      "high_recall": 0.6461038961038961
+    }
+  },
+  "결측처리": "입력이 null이면 NaN으로 그대로 전달합니다. 학습 때 1~4개 컬럼을 무작위로 null 처리한 마스킹 학습셋을 사용했습니다. 결측 표시 열은 사용하지 않습니다.",
+  "학습정보": {
+    "rows_raw": 6103,
+    "rows_clean": 6098,
+    "train": 4268,
+    "val": 915,
+    "test": 915,
+    "best_iteration": [
+      243,
+      223
+    ]
+  }
+}

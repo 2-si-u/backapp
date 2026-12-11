@@ -127,6 +127,20 @@ class DoctorRecordTests(unittest.IsolatedAsyncioTestCase):
         for key in ("probability", "score_0_100", "model_version", "predicted_at", "explanation"):
             self.assertIsNone(result[key])
 
+    def test_delivery_date_uses_korean_visit_date_and_saved_model_input(self):
+        run = SimpleNamespace(
+            id=1, record_version=1, status="SUCCEEDED", feature_schema_version="draft-v1",
+            created_at=datetime(2026, 12, 7, 15, tzinfo=timezone.utc), model_version="preterm-test",
+            output_kind="RISK_INDEX", output_definition=None, probability=None, score_0_100=59.1,
+            predicted_at=None, explanation_payload=None,
+            input_snapshot={"검진일수_LMP기준": 240}, result_payload={"predicted_delivery_weeks": 36.4},
+        )
+        self.assertEqual(
+            prediction_data(run, "PRETERM", run.created_at)["predicted_delivery_date"], "2026-12-23"
+        )
+        run.input_snapshot = {}
+        self.assertIsNone(prediction_data(run, "PRETERM", run.created_at)["predicted_delivery_date"])
+
     def test_unknown_review_actions_are_rejected(self):
         with self.assertRaises(ValidationError):
             RiskReviewUpdateDTO(expected_version=1, checked_items=["prescribe_medication"])

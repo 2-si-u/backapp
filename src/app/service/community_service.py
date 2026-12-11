@@ -7,7 +7,7 @@ from app.enum.post_enum import PostCategory, PostStatus, PostWriterType
 from app.enum.s3_enum import S3Folder
 from app.model.comment_model import Comment
 from app.model.post_model import Post, KST
-from app.model.post_extra_model import PostExtra, PostPhoto, PostVideo, PostPlaceCoord, PostPollSetting
+from app.model.post_extra_model import PostExtra, PostPhoto, PostVideo, PostPlace, PostPollSetting
 from app.repository.community_repository import CommunityRepository, get_community_repository
 from app.repository.redis_repository import RedisRepository, get_redis_repository
 from app.schema.comment_schema import CommentCreateDTO, CommentItemDTO
@@ -44,7 +44,7 @@ def _author_tag(db_category: str) -> str:
     return WRITER_TYPE_LABELS[_writer_type(db_category)]
 
 
-# 작성·수정 요청의 첨부(사진, 동영상, 장소 좌표, 투표 설정) 행. 수정할 때는 남긴 첨부 뒤 순번부터 붙인다.
+# 작성·수정 요청의 첨부(사진, 동영상, 장소, 투표 설정) 행. 수정할 때는 남긴 첨부 뒤 순번부터 붙인다.
 def _attachments(dto, photo_start: int = 0, video_start: int = 0) -> list:
     attachments: list = [
         PostPhoto(photo_key=p.key, photo_url=p.url, thumb_url=p.thumb_url, photo_order=i)
@@ -54,8 +54,13 @@ def _attachments(dto, photo_start: int = 0, video_start: int = 0) -> list:
         PostVideo(video_key=v.key, video_url=v.url, video_duration=v.duration, video_order=i)
         for i, v in enumerate(dto.videos, start=video_start)
     ]
-    if dto.place and dto.place.latitude is not None:
-        attachments.append(PostPlaceCoord(latitude=dto.place.latitude, longitude=dto.place.longitude))
+    attachments += [
+        PostPlace(
+            place_name=p.name.strip(), place_address=p.address.strip(),
+            latitude=p.latitude, longitude=p.longitude, place_order=i,
+        )
+        for i, p in enumerate(dto.places)
+    ]
     if dto.poll:
         attachments.append(PostPollSetting(allow_multiple=dto.poll.allow_multiple))
     return attachments
@@ -85,8 +90,6 @@ class CommunityService:
         )
         extra = PostExtra(
             post_prefix=dto.prefix,
-            place_name=dto.place.name.strip() if dto.place else None,
-            place_address=dto.place.address.strip() if dto.place else None,
             poll_question=dto.poll.question.strip() if dto.poll else None,
             poll_options=dto.poll.options if dto.poll else None,
         )
@@ -119,6 +122,8 @@ class CommunityService:
                 locked=await self.repo.get_voter_count(post_id) > 0,
             )
 
+        places = await self._get_places(post_id, extra)
+
         return PostEditDTO(
             id=post.id,
             category=ENUM_TO_CATEGORY.get(post.post_category, post.post_category),
@@ -127,7 +132,8 @@ class CommunityService:
             content=post.post_content,
             photos=photos,
             videos=videos,
-            place=await self._get_place(post_id, extra),
+            places=places,
+            place=places[0] if places else None,
             poll=poll,
         )
 
@@ -158,8 +164,9 @@ class CommunityService:
 
         extra_values = {
             "post_prefix": dto.prefix,
-            "place_name": dto.place.name.strip() if dto.place else None,
-            "place_address": dto.place.address.strip() if dto.place else None,
+            # 장소는 post_places 에 저장하므로 예전 글의 장소는 비운다.
+            "place_name": None,
+            "place_address": None,
             "poll_question": question,
             "poll_options": options,
         }
@@ -188,16 +195,25 @@ class CommunityService:
         if not await self.repo.set_post_status(post_id, PostStatus.DELETED.value, datetime.now(KST)):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 처리된 게시글입니다.")
 
-    async def _get_place(self, post_id: int, extra: PostExtra | None) -> PostPlaceDTO | None:
+    async def _get_places(self, post_id: int, extra: PostExtra | None) -> list[PostPlaceDTO]:
+        places = await self.repo.get_places(post_id)
+        if places:
+            return [
+                PostPlaceDTO(name=p.place_name, address=p.place_address, latitude=p.latitude, longitude=p.longitude)
+                for p in places
+            ]
+        # 장소를 하나만 저장하던 때의 글
         if not extra or not extra.place_name:
-            return None
+            return []
         coord = await self.repo.get_place_coord(post_id)
-        return PostPlaceDTO(
-            name=extra.place_name,
-            address=extra.place_address or "",
-            latitude=coord.latitude if coord else None,
-            longitude=coord.longitude if coord else None,
-        )
+        return [
+            PostPlaceDTO(
+                name=extra.place_name,
+                address=extra.place_address or "",
+                latitude=coord.latitude if coord else None,
+                longitude=coord.longitude if coord else None,
+            )
+        ]
 
     async def list_posts(self, category: str | None, sort: str, q: str, page: int, size: int) -> PostFeedListDTO:
         db_category = CATEGORY_TO_ENUM[category].value if category in CATEGORY_TO_ENUM else category
@@ -261,6 +277,7 @@ class CommunityService:
             videos.insert(0, PostVideoOutDTO(url=url, duration=extra.video_duration or 0))
 
         image_key = await self.repo.get_profile_image_key(post.user_id)
+        places = await self._get_places(post_id, extra)
 
         return PostDetailDTO(
             author_image_url=await self.s3_service.get_view_url(image_key) if image_key else None,
@@ -278,7 +295,8 @@ class CommunityService:
             content=post.post_content,
             photos=photo_urls,
             videos=videos,
-            place=await self._get_place(post_id, extra),
+            places=places,
+            place=places[0] if places else None,
             poll=poll,
             is_mine=viewer_id == post.user_id,
         )
